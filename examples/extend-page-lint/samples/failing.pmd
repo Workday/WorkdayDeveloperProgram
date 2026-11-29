@@ -1,21 +1,40 @@
 {
   "id": "samplePage",
-  "script": "<% var buildQuery = function() { return 'data?query=' + string:urlEncode('SELECT worker FROM allWorkers WHERE worker in (' + getCurrentUser.id + ')'); }; %>",
+  "securityDomains": [
+    "SampleDomain"
+  ],
+  "script": "<% const buildQuery = function() { return 'data?query=' + string:urlEncode(`SELECT worker FROM allWorkers WHERE worker in ({{getCurrentUser.id}})`); }; %>",
   "endPoints": [
     {
       "name": "getCurrentUser",
       "baseUrlType": "workday-common",
       "url": "workers/me",
-      "authType": "sso"
+      "authType": "sso",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
     },
     {
       "name": "getManagers",
       "baseUrlType": "workday-wql",
       "authType": "sso",
-      "url": "<% buildQuery() %>"
+      "url": "<% buildQuery() %>",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
     }
   ],
-  "onLoad": "<% total.setValue(42); %>",
+  "onLoad": "<% total.setValue(getManagers.total); %>",
   "presentation": {
     "pageType": "edit",
     "title": {
@@ -24,6 +43,7 @@
     },
     "body": {
       "type": "section",
+      "id": "pageBody",
       "children": [
         {
           "type": "text",
@@ -36,14 +56,12 @@
           "type": "number",
           "id": "amountOne",
           "label": "Amount one",
-          "value": "<% 30 %>",
           "onChange": "<% total.setValue(amountOne.value + amountTwo.value); %>"
         },
         {
           "type": "number",
           "id": "amountTwo",
           "label": "Amount two",
-          "value": "<% 12 %>",
           "onChange": "<% total.setValue(amountOne.value + amountTwo.value); %>"
         },
         {
@@ -89,6 +107,7 @@
               "sortableAndFilterable": true,
               "cellTemplate": {
                 "type": "section",
+                "id": "modelCell",
                 "children": [
                   {
                     "type": "text",

@@ -1,21 +1,40 @@
 {
   "id": "samplePage",
-  "script": "<% var buildQuery = function(workerId) { return 'data?query=' + string:urlEncode('SELECT worker FROM allWorkers WHERE worker in (' + workerId + ')'); }; %>",
+  "securityDomains": [
+    "SampleDomain"
+  ],
+  "script": "<% const buildQuery = function(workerId) { return 'data?query=' + string:urlEncode(`SELECT worker FROM allWorkers WHERE worker in ({{workerId}})`); }; %>",
   "endPoints": [
     {
       "name": "getCurrentUser",
       "baseUrlType": "workday-common",
       "url": "workers/me",
-      "authType": "sso"
+      "authType": "sso",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
     },
     {
       "name": "getManagers",
       "baseUrlType": "workday-wql",
       "authType": "sso",
-      "url": "<% buildQuery(getCurrentUser.id) %>"
+      "url": "<% buildQuery(getCurrentUser.id) %>",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
     }
   ],
-  "onLoad": "<% pageVariables.total = 42; %>",
+  "onLoad": "<% pageVariables.total = getManagers.total; %>",
   "presentation": {
     "pageType": "edit",
     "title": {
@@ -24,6 +43,7 @@
     },
     "body": {
       "type": "section",
+      "id": "pageBody",
       "children": [
         {
           "type": "text",
@@ -36,14 +56,12 @@
           "type": "number",
           "id": "amountOne",
           "label": "Amount one",
-          "value": "<% 30 %>",
           "onChange": "<% total.setValue(amountOne.value + amountTwo.value); %>"
         },
         {
           "type": "number",
           "id": "amountTwo",
           "label": "Amount two",
-          "value": "<% 12 %>",
           "onChange": "<% total.setValue(amountOne.value + amountTwo.value); %>"
         },
         {
