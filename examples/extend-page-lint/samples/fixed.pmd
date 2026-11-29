@@ -1,0 +1,111 @@
+{
+  "id": "samplePage",
+  "script": "<% var buildQuery = function(workerId) { return 'data?query=' + string:urlEncode('SELECT worker FROM allWorkers WHERE worker in (' + workerId + ')'); }; %>",
+  "endPoints": [
+    {
+      "name": "getCurrentUser",
+      "baseUrlType": "workday-common",
+      "url": "workers/me",
+      "authType": "sso"
+    },
+    {
+      "name": "getManagers",
+      "baseUrlType": "workday-wql",
+      "authType": "sso",
+      "url": "<% buildQuery(getCurrentUser.id) %>"
+    }
+  ],
+  "onLoad": "<% pageVariables.total = 42; %>",
+  "presentation": {
+    "pageType": "edit",
+    "title": {
+      "type": "title",
+      "label": "Sample page"
+    },
+    "body": {
+      "type": "section",
+      "children": [
+        {
+          "type": "text",
+          "id": "total",
+          "label": "Total",
+          "enabled": false,
+          "value": "<% pageVariables.total %>"
+        },
+        {
+          "type": "number",
+          "id": "amountOne",
+          "label": "Amount one",
+          "value": "<% 30 %>",
+          "onChange": "<% total.setValue(amountOne.value + amountTwo.value); %>"
+        },
+        {
+          "type": "number",
+          "id": "amountTwo",
+          "label": "Amount two",
+          "value": "<% 12 %>",
+          "onChange": "<% total.setValue(amountOne.value + amountTwo.value); %>"
+        },
+        {
+          "type": "checkBox",
+          "id": "showWestern",
+          "label": "Enter Western script",
+          "value": "<% false %>",
+          "onChange": "<% westernNameSection.setVisible(self.value); westernName.required = self.value; %>"
+        },
+        {
+          "type": "section",
+          "id": "westernNameSection",
+          "visible": false,
+          "children": [
+            {
+              "type": "text",
+              "id": "westernName",
+              "label": "Western name"
+            }
+          ]
+        },
+        {
+          "type": "instanceList",
+          "id": "ledger",
+          "label": "Ledger account",
+          "multiSelect": true,
+          "values": "<% [] %>",
+          "selectedValuesAndDescriptors": "<% [{'id':'a1','descriptor':'Alpha'}] %>"
+        },
+        {
+          "type": "grid",
+          "id": "models",
+          "label": "Models",
+          "rows": "<% [{'model':'Zeta'},{'model':'Alpha'}] %>",
+          "rowVariableName": "row",
+          "doNotAdd": true,
+          "doNotRemove": true,
+          "columns": [
+            {
+              "type": "column",
+              "columnId": "model",
+              "label": "Model",
+              "sortableAndFilterable": true,
+              "cellTemplate": {
+                "type": "text",
+                "id": "modelValue",
+                "enabled": false,
+                "value": "<% row.model %>"
+              }
+            }
+          ]
+        },
+        {
+          "type": "button",
+          "id": "refresh",
+          "label": "Refresh",
+          "action": "SECONDARY",
+          "taskReference": {
+            "taskId": "samplePage"
+          }
+        }
+      ]
+    }
+  }
+}

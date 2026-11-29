@@ -1,0 +1,271 @@
+"""Check Workday Extend page files (.pmd) for mistakes that build cleanly and then fail, or quietly do nothing, in the tenant.
+
+    python pmd_lint.py page.pmd [more.pmd ...] [--amd app.amd]
+
+Every rule here was reproduced on a development tenant first: the page was deployed, the failure was seen, and the
+message in App Builder > App Logs > Debug Logs was read. The rules are deliberately few. A finding says what will
+happen and what to change. Nothing is sent anywhere; the files are only read.
+
+Exit code 1 when any finding is an error (the page or a script will fail), 0 otherwise.
+
+Rules
+  hidden-dependency   an endpoint url calls a page-script function that reads another endpoint inside itself, so the
+                      page cannot see the dependency and builds the url before the other call has answered
+  onload-widget       the page onLoad script touches a widget; widgets do not exist yet when onLoad runs
+  forward-reference   a widget's load-time property reads a widget declared further down the page
+  unknown-widget      an event script calls a method on an id that is not on the page; the whole script is cancelled
+  dead-sort           a sortable column whose cell is wrapped in a section or fieldSet gets no sort or filter menu
+  button-script       a button with onClick, or without a task reference, is refused or ignored by the build
+  hidden-selection    an instanceList has selectedValues but an empty values list, so the saved value is not shown
+  ticked-over-hidden  a checkBox starts ticked while the section its onChange shows starts hidden
+  unknown-provider    an endpoint baseUrlType is not in the AMD dataProviders (needs --amd)
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+SCRIPT = re.compile(r"<%(.*?)%>", re.S)
+STRINGS = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"")
+TEMPLATE = re.compile(r"`(?:\\.|[^`\\])*`", re.S)
+TEMPLATE_HOLE = re.compile(r"\{\{(.*?)\}\}", re.S)
+NAME = re.compile(r"(?<![\w.:$])([A-Za-z_]\w*)")
+FUNCTION = re.compile(r"(?:var|let|const)\s+([A-Za-z_]\w*)\s*=\s*function\s*\(([^)]*)\)\s*\{", re.S)
+LOCAL = re.compile(r"(?:var|let|const)\s+([A-Za-z_]\w*)")
+LAMBDA = re.compile(r"(?:\(([^()]*)\)|([A-Za-z_]\w*))\s*=>")
+METHOD = re.compile(r"(?<![\w.:$])([A-Za-z_]\w*)\.(setVisible|setValue|setValues|setEnabled|setRequired|setLabel|setRows)\s*\(")
+ASSIGN = re.compile(r"(?<![\w.:$])([A-Za-z_]\w*)\.(visible|enabled|required|value|label)\s*=(?!=)")
+SHOWN = re.compile(r"([A-Za-z_]\w*)\.setVisible\s*\(\s*self\.value\s*\)")
+EVENTS = ("onChange", "onClick", "onEnter", "onRowAdded", "onRowRemoved", "onSelect")
+LOAD_TIME = ("value", "visible", "enabled", "required", "label", "values", "selectedValues", "selectedValuesAndDescriptors", "rows", "render")
+WRAPPERS = ("section", "fieldSet")
+
+
+@dataclass(frozen=True)
+class Finding:
+    severity: str  # "error": the page or script fails. "warning": it runs but does not do what was meant.
+    rule: str
+    where: str
+    message: str
+
+    def line(self, page: str) -> str:
+        return f"{self.severity:7} {self.rule:18} {page}: {self.where}: {self.message}"
+
+
+def listed(names: list[str]) -> str:
+    quoted = [f"'{name}'" for name in names]
+    return ("widget " + quoted[0]) if len(quoted) == 1 else ("widgets " + ", ".join(quoted[:-1]) + " and " + quoted[-1])
+
+
+def read(path: str) -> dict:
+    """A page or AMD file. App Builder writes scripts across several lines inside one string, so be lenient."""
+    return json.loads(Path(path).read_text(encoding="utf-8"), strict=False)
+
+
+def scripts_in(value: Any) -> list[str]:
+    """The script bodies of one property value. A plain string with no markers carries no script."""
+    return SCRIPT.findall(value) if isinstance(value, str) else []
+
+
+def code_only(script: str) -> str:
+    """The script with quoted text removed, keeping what a backtick template interpolates."""
+    holes: list[str] = []
+
+    def keep(match: re.Match[str]) -> str:
+        holes.extend(TEMPLATE_HOLE.findall(match.group(0)))
+        return " "
+
+    without_templates = TEMPLATE.sub(keep, script)
+    return STRINGS.sub(" ", without_templates) + " " + " ".join(holes)
+
+
+def names_in(script: str) -> set[str]:
+    return set(NAME.findall(code_only(script)))
+
+
+def locals_of(script: str) -> set[str]:
+    code = code_only(script)
+    found = set(LOCAL.findall(code))
+    for group, single in LAMBDA.findall(code):
+        found.update(part.strip() for part in (group or single).split(",") if part.strip())
+    for _, params in FUNCTION.findall(code):
+        found.update(part.strip() for part in params.split(",") if part.strip())
+    return found
+
+
+def function_bodies(script: str) -> dict[str, tuple[set[str], str]]:
+    """Each function declared in a page script: its parameter names and its body."""
+    out: dict[str, tuple[set[str], str]] = {}
+    for match in FUNCTION.finditer(script):
+        depth, index = 1, match.end()
+        while index < len(script) and depth:
+            depth += {"{": 1, "}": -1}.get(script[index], 0)
+            index += 1
+        params = {part.strip() for part in match.group(2).split(",") if part.strip()}
+        out[match.group(1)] = (params, script[match.end():index - 1])
+    return out
+
+
+def walk(node: Any, path: str, out: list[tuple[str, dict]], row_names: set[str]) -> None:
+    """Every widget in document order, with a readable path. Collects grid row variable names on the way."""
+    if isinstance(node, dict):
+        if "type" in node:
+            label = node.get("id") or node.get("columnId") or node["type"]
+            path = f"{path} > {label}" if path else str(label)
+            out.append((path, node))
+            if node.get("rowVariableName"):
+                row_names.add(node["rowVariableName"])
+        for value in node.values():
+            walk(value, path, out, row_names)
+    elif isinstance(node, list):
+        for item in node:
+            walk(item, path, out, row_names)
+
+
+def lint(page: dict, amd: dict | None = None) -> list[Finding]:
+    findings: list[Finding] = []
+    widgets: list[tuple[str, dict]] = []
+    row_names: set[str] = set()
+    walk(page.get("presentation", {}), "", widgets, row_names)
+    order = {node["id"]: index for index, (_, node) in enumerate(widgets) if node.get("id")}
+    by_id = {node["id"]: node for _, node in widgets if node.get("id")}
+    endpoints = [e for key in ("endPoints", "outboundEndPoints") for e in page.get(key, []) if isinstance(e, dict)]
+    endpoint_names = {e["name"] for e in endpoints if e.get("name")}
+    page_script = " ".join(scripts_in(page.get("script")))
+    functions = function_bodies(page_script)
+
+    # hidden-dependency: the url names a function, and only the function's body names the other endpoint.
+    for endpoint in endpoints:
+        named_here = set()
+        for key in ("url", "exclude", "baseUrlType"):
+            for script in scripts_in(endpoint.get(key)):
+                named_here |= names_in(script)
+        for script in scripts_in(endpoint.get("url")):
+            for function in names_in(script) & set(functions):
+                params, body = functions[function]
+                hidden = (names_in(body) & endpoint_names) - params - named_here - {endpoint.get("name")}
+                for other in sorted(hidden):
+                    findings.append(Finding(
+                        "error", "hidden-dependency", f"endpoint {endpoint.get('name')}",
+                        f"url calls {function}(), which reads endpoint '{other}' inside itself. The page orders calls "
+                        f"from what the url expression names, so this url is built before '{other}' has answered and "
+                        f"the page fails with \"Unknown Variable found: {other}\". Pass the value in instead: "
+                        f"{function}({other}.<field>)."))
+
+    # onload-widget: widgets are not built yet when onLoad runs.
+    for script in scripts_in(page.get("onLoad")):
+        touched = sorted((names_in(script) & set(by_id)) - locals_of(script))
+        if touched:
+            findings.append(Finding(
+                "error", "onload-widget", "onLoad",
+                f"touches {listed(touched)}. Widgets do not exist when onLoad runs, so the page fails with "
+                f"\"Unknown Variable found: {touched[0]}\". Put the result in pageVariables here and read it from the "
+                f"widget's own value."))
+
+    for index, (path, node) in enumerate(widgets):
+        own_id = node.get("id")
+
+        # forward-reference: a load-time property that reads a widget declared later.
+        for key in LOAD_TIME:
+            for script in scripts_in(node.get(key)):
+                later = {name for name in names_in(script) & set(order) if order[name] > index and name != own_id}
+                ahead = sorted(later - locals_of(script) - row_names)
+                if ahead:
+                    findings.append(Finding(
+                        "error", "forward-reference", path,
+                        f"'{key}' reads {listed(ahead)}, declared further down the page. That does not exist yet "
+                        f"when this widget is built, and the page fails to open. Work the value out from endpoint "
+                        f"data or pageVariables, and keep it current with setValue() from the other widget's onChange."))
+
+        # unknown-widget: a method call or property set on an id that is nowhere on the page.
+        for key in EVENTS:
+            for script in scripts_in(node.get(key)):
+                code = code_only(script)
+                known = set(by_id) | endpoint_names | locals_of(script) | row_names | set(functions) | {
+                    "self", "pageVariables", "flowVariables", "queryParams", "site", "session", "this"}
+                targets = {m.group(1) for m in METHOD.finditer(code)} | {m.group(1) for m in ASSIGN.finditer(code)}
+                for name in sorted(targets - known):
+                    findings.append(Finding(
+                        "error", "unknown-widget", f"{path} {key}",
+                        f"uses '{name}', which is not a widget id on this page. The script stops with a Page Error "
+                        f"and none of its other lines take effect, including the ones before this one."))
+
+                # ticked-over-hidden: onChange does not run on load, so the two start out of step.
+                starts_ticked = node.get("type") == "checkBox" and (
+                    node.get("value") is True or re.fullmatch(r"\s*<%\s*true\s*%>\s*", str(node.get("value", ""))))
+                if key == "onChange" and starts_ticked:
+                    for shown in sorted({m for m in SHOWN.findall(code) if by_id.get(m, {}).get("visible") is False}):
+                        findings.append(Finding(
+                            "warning", "ticked-over-hidden", path,
+                            f"starts ticked, but '{shown}' starts hidden and onChange does not run on load. The first "
+                            f"click unticks the box and hides what was already hidden. Start the box at false."))
+
+        if node.get("type") == "column" and node.get("sortableAndFilterable") is True:
+            cell = node.get("cellTemplate") or {}
+            if cell.get("type") in WRAPPERS:
+                findings.append(Finding(
+                    "warning", "dead-sort", path,
+                    f"is sortable, but its cell is a {cell['type']}. The header gets no sort or filter menu and the "
+                    f"build does not warn. Make the visible widget the cellTemplate itself and move hidden fields to "
+                    f"a column that is not sortable."))
+
+        if node.get("type") == "button":
+            if "onClick" in node:
+                findings.append(Finding(
+                    "warning", "button-script", path,
+                    "has onClick, which the build reports as an invalid property on a button. Use a widget with "
+                    "onChange for a script, or point the button at a task."))
+            if not (node.get("taskReference") or node.get("workdayTaskReference")):
+                findings.append(Finding(
+                    "error", "button-script", path,
+                    "has no taskReference or workdayTaskReference. The build stops with \"You must specify either a "
+                    "taskReference or workdayTaskReference attribute for the button\"."))
+
+        if node.get("type") == "instanceList" and "selectedValues" in node and "selectedValuesAndDescriptors" not in node:
+            empty = any(re.fullmatch(r"\s*\[\s*\]\s*", script) for script in scripts_in(node.get("values"))) or node.get("values") == []
+            if empty:
+                findings.append(Finding(
+                    "warning", "hidden-selection", path,
+                    "has selectedValues but an empty values list. A selected id is only shown when it is also in "
+                    "values, so the saved value will not appear. Use selectedValuesAndDescriptors with id and "
+                    "descriptor, or fill values first."))
+
+    if amd is not None:
+        provided = {p.get("key") for p in amd.get("dataProviders", []) if isinstance(p, dict)}
+        for endpoint in endpoints:
+            base = endpoint.get("baseUrlType")
+            if isinstance(base, str) and "<%" not in base and base not in provided:
+                findings.append(Finding(
+                    "error", "unknown-provider", f"endpoint {endpoint.get('name')}",
+                    f"baseUrlType '{base}' is not a key in the AMD dataProviders ({', '.join(sorted(p for p in provided if p))}). "
+                    f"The build stops until it is added."))
+    return findings
+
+
+def main(argv: list[str]) -> int:
+    amd = None
+    if "--amd" in argv:
+        at = argv.index("--amd")
+        amd = read(argv[at + 1])
+        argv = argv[:at] + argv[at + 2:]
+    if not argv:
+        print(__doc__)
+        return 2
+    errors = total = 0
+    for name in argv:
+        findings = lint(read(name), amd)
+        for finding in findings:
+            print(finding.line(Path(name).name))
+        total += len(findings)
+        errors += sum(1 for finding in findings if finding.severity == "error")
+    print(f"{len(argv)} page(s), {total} finding(s), {errors} error(s)")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

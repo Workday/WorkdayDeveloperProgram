@@ -1,0 +1,56 @@
+# Extend page lint
+
+## What it is
+
+A small Python script that reads Workday Extend page files (`.pmd`) and reports mistakes that build cleanly and then fail, or quietly do nothing, once the page is open in the tenant. It is for anyone writing PMD by hand or reviewing it before a deploy.
+
+Each of the nine rules comes from a failure that was reproduced on a development tenant: a page was deployed, the failure was seen, and the message in App Builder > App Logs > Debug Logs was read. Most of them started as questions on the Developer Forum. The script does not replace the App Builder validator; it looks for the things the validator lets through.
+
+It only reads files. It does not call a tenant and it does not change anything.
+
+## What's inside
+
+- `pmd_lint.py` is the script. Standard library only, Python 3.10 or later.
+- `samples/failing.pmd` and `samples/failing.amd` are one page that trips every rule.
+- `samples/fixed.pmd` and `samples/fixed.amd` are the same page with each mistake corrected. The script reports nothing for it.
+- `sample-output.md` is the real output for both.
+
+## How to use it
+
+Check one or more pages:
+
+```
+python pmd_lint.py presentation/myPage.pmd presentation/otherPage.pmd
+```
+
+Also check that every endpoint's `baseUrlType` is declared in the app metadata:
+
+```
+python pmd_lint.py presentation/*.pmd --amd presentation/myApp_abc123.amd
+```
+
+The exit code is 1 when at least one finding is an error, so it can stop a pipeline before a deploy. Warnings do not change the exit code.
+
+What it looks for:
+
+| Rule | Severity | What happens in the tenant |
+| --- | --- | --- |
+| `hidden-dependency` | error | An endpoint `url` calls a page-script function, and only the function's body reads another endpoint. The page orders calls from what the `url` expression itself names, so the url is built too early and the page fails with `Unknown Variable found: <endpoint>`. Pass the value into the function instead. |
+| `onload-widget` | error | The page `onLoad` script touches a widget. Widgets do not exist yet when `onLoad` runs, and the page fails. Set a page variable there and read it from the widget's `value`. |
+| `forward-reference` | error | A widget's `value` (or another load-time property) reads a widget declared further down the page. The page fails to open. |
+| `unknown-widget` | error | An event script calls a method on an id that is not on the page. The script stops with a Page Error and none of its lines take effect, including the ones before the bad one. |
+| `button-script` | error or warning | A `button` without `taskReference` or `workdayTaskReference` stops the build; `onClick` on a button is reported by the build as an invalid property. |
+| `unknown-provider` | error | An endpoint `baseUrlType` is not a key in the AMD `dataProviders`. Checked only with `--amd`. |
+| `dead-sort` | warning | A column with `sortableAndFilterable` whose `cellTemplate` is a `section` or `fieldSet`. The header gets no sort or filter menu, and the build does not warn. |
+| `hidden-selection` | warning | An `instanceList` with `selectedValues` and an empty `values` list. A selected id is only shown when it is also in `values`; `selectedValuesAndDescriptors` does not need it. |
+| `ticked-over-hidden` | warning | A `checkBox` that starts ticked while the section its `onChange` shows starts hidden. `onChange` does not run on load, so the two start out of step. |
+
+When a page fails in the tenant it shows only a generic error. The real message, with the script line, is in App Builder > App Logs, preset Debug Logs. The API Logs preset in the same panel lists each endpoint call with its status, which is how the call order behind `hidden-dependency` was confirmed.
+
+## Before you deploy
+
+- **It is a narrow check, not a parser**: scripts are read with regular expressions. It knows widget ids, endpoint names, `var` declarations, lambda parameters, function parameters and grid row variables. An unusual script style can produce a false finding or hide a real one, so read each finding before acting on it.
+- **Only what was tested**: the rules cover `edit` pages. `forward-reference` reports a widget read from further down the page only; it says nothing about other orderings. `unknown-widget` looks at `setVisible`, `setValue`, `setValues`, `setEnabled`, `setRequired`, `setLabel`, `setRows` and at assignments to `visible`, `enabled`, `required`, `value` and `label`.
+- **Multi-line scripts**: App Builder lets a script run over several lines inside one JSON string. The script reads those files.
+- **App reference id**: `samples/failing.amd` and `samples/fixed.amd` use the placeholder id `sampleApp_abc123`. The sample pages are for the script to read, not for deploying.
+- **Tested how**: between 27 and 29 November 2026 the author reproduced each rule on a Workday development tenant, one small page per rule, deployed from App Builder and opened in the tenant: the hidden dependency (page failed with `Unknown Variable found: getCurrentUser.id`, and loaded once the id was passed in), `onLoad` touching a widget, a header reading two widgets below it, an event script naming a missing section, a box starting ticked over a hidden section, a sortable column with a section cell beside a direct text and a direct number cell, an `instanceList` with and without its option, a button with `onClick` and no task reference (build error), and a `workday-wql` endpoint with no data provider (build error). The script reports each of those pages as expected and reports nothing for the four real pages of the author's own app. The combined page in `samples/` was assembled from those cases for this example and was not itself deployed.
