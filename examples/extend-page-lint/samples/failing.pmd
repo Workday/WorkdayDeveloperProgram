@@ -34,6 +34,29 @@
       ]
     }
   ],
+  "outboundData": {
+    "outboundEndPoints": [
+      {
+        "name": "notifyManagers",
+        "baseUrlType": "workday-common",
+        "httpMethod": "GET",
+        "authType": "sso",
+        "url": "workers?limit=1&search=manager",
+        "failOnStatusCodes": [
+          {
+            "code": 400
+          },
+          {
+            "code": 403
+          }
+        ],
+        "responseErrorDetail": {
+          "errorSummary": "<% error %>",
+          "errors": "<% list:mapAttribute(errors, 'error') %>"
+        }
+      }
+    ]
+  },
   "onLoad": "<% total.setValue(getManagers.total); %>",
   "presentation": {
     "pageType": "edit",

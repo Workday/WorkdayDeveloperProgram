@@ -19,6 +19,10 @@ Rules
   hidden-selection    an instanceList has selectedValues but an empty values list, so the saved value is not shown
   ticked-over-hidden  a checkBox starts ticked while the section its onChange shows starts hidden
   unknown-provider    an endpoint baseUrlType is not in the AMD dataProviders (needs --amd)
+  dropped-query       an outbound endpoint with GET carries its parameters in the url; everything after the question
+                      mark is dropped and the call leaves without them
+  buried-error-detail responseErrorDetail sits inside an outbound endpoint, where it is ignored and the user sees only
+                      the generic failure text
 """
 
 from __future__ import annotations
@@ -54,7 +58,7 @@ class Finding:
     message: str
 
     def line(self, page: str) -> str:
-        return f"{self.severity:7} {self.rule:18} {page}: {self.where}: {self.message}"
+        return f"{self.severity:7} {self.rule:19} {page}: {self.where}: {self.message}"
 
 
 def listed(names: list[str]) -> str:
@@ -134,7 +138,10 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
     walk(page.get("presentation", {}), "", widgets, row_names)
     order = {node["id"]: index for index, (_, node) in enumerate(widgets) if node.get("id")}
     by_id = {node["id"]: node for _, node in widgets if node.get("id")}
-    endpoints = [e for key in ("endPoints", "outboundEndPoints") for e in page.get(key, []) if isinstance(e, dict)]
+    outbound_data = page.get("outboundData") if isinstance(page.get("outboundData"), dict) else {}
+    outbound = [e for e in list(page.get("outboundEndPoints", [])) + list(outbound_data.get("outboundEndPoints", []))
+                if isinstance(e, dict) and e.get("type") != "outboundVariable"]
+    endpoints = [e for e in page.get("endPoints", []) if isinstance(e, dict)] + outbound
     endpoint_names = {e["name"] for e in endpoints if e.get("name")}
     page_script = " ".join(scripts_in(page.get("script")))
     functions = function_bodies(page_script)
@@ -156,6 +163,24 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                         f"from what the url expression names, so this url is built before '{other}' has answered and "
                         f"the page fails with \"Unknown Variable found: {other}\". Pass the value in instead: "
                         f"{function}({other}.<field>)."))
+
+    for endpoint in outbound:
+        # dropped-query: seen in the gateway log, the same url kept its query string on an inbound endpoint and on a POST.
+        url = endpoint.get("url")
+        if str(endpoint.get("httpMethod", "")).upper() == "GET" and isinstance(url, str) and "?" in url:
+            findings.append(Finding(
+                "warning", "dropped-query", f"endpoint {endpoint.get('name')}",
+                "is an outbound GET with parameters in the url. An outbound GET drops everything after the question "
+                "mark, so the call leaves without them. Put each parameter in values (outboundPath is the parameter "
+                "name), or make it an inbound endpoint with deferred true and start it with "
+                f"{endpoint.get('name')}.invoke()."))
+        # buried-error-detail: the block is only read on outboundData, beside outboundEndPoints.
+        if "responseErrorDetail" in endpoint and "responseErrorDetail" not in outbound_data:
+            findings.append(Finding(
+                "warning", "buried-error-detail", f"endpoint {endpoint.get('name')}",
+                "has responseErrorDetail inside the endpoint. There it is ignored and a failed call shows only "
+                "\"A failure occurred while processing your request\". Move the block to outboundData, beside "
+                "outboundEndPoints, to show the service's own message."))
 
     # onload-widget: widgets are not built yet when onLoad runs.
     for script in scripts_in(page.get("onLoad")):
