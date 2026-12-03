@@ -150,6 +150,18 @@
           ]
         },
         {
+          "type": "text",
+          "id": "not",
+          "label": "Note"
+        },
+        {
+          "type": "checkBox",
+          "id": "flagNote",
+          "label": "Flag this request",
+          "value": false,
+          "onChange": "<% not.setValue(self.value ? 'Flagged' : ''); %>"
+        },
+        {
           "type": "button",
           "id": "refresh",
           "label": "Refresh",

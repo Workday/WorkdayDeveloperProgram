@@ -23,6 +23,9 @@ Rules
                       mark is dropped and the call leaves without them
   buried-error-detail responseErrorDetail sits inside an outbound endpoint, where it is ignored and the user sees only
                       the generic failure text
+  reserved-id         a widget id is a word the script language keeps for itself (lt, eq, not, if ...); a script that
+                      names the widget does not parse. This one rule was measured with App Builder's Validate, which
+                      reports the parsing error before any deploy
 """
 
 from __future__ import annotations
@@ -48,6 +51,10 @@ SHOWN = re.compile(r"([A-Za-z_]\w*)\.setVisible\s*\(\s*self\.value\s*\)")
 EVENTS = ("onChange", "onClick", "onEnter", "onRowAdded", "onRowRemoved", "onSelect")
 LOAD_TIME = ("value", "visible", "enabled", "required", "label", "values", "selectedValues", "selectedValuesAndDescriptors", "rows", "render")
 WRAPPERS = ("section", "fieldSet")
+# Validate answered "Parsing Error" for a script naming a widget with each of these ids, and "reserved keyword" for the
+# last two. Tried and NOT refused, so not listed: in, is, instanceof, true, null, this, matches, contains.
+UNPARSED_IDS = ("lt", "gt", "le", "ge", "eq", "ne", "and", "or", "not", "empty", "div", "mod", "var", "function", "return", "if", "new")
+BUILT_IN_IDS = ("self", "site")
 
 
 @dataclass(frozen=True)
@@ -74,6 +81,15 @@ def read(path: str) -> dict:
 def scripts_in(value: Any) -> list[str]:
     """The script bodies of one property value. A plain string with no markers carries no script."""
     return SCRIPT.findall(value) if isinstance(value, str) else []
+
+
+def all_scripts(value: Any) -> list[str]:
+    """Every script body anywhere in the page, whatever property holds it."""
+    if isinstance(value, dict):
+        return [s for item in value.values() for s in all_scripts(item)]
+    if isinstance(value, list):
+        return [s for item in value for s in all_scripts(item)]
+    return scripts_in(value)
 
 
 def code_only(script: str) -> str:
@@ -181,6 +197,24 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 "has responseErrorDetail inside the endpoint. There it is ignored and a failed call shows only "
                 "\"A failure occurred while processing your request\". Move the block to outboundData, beside "
                 "outboundEndPoints, to show the service's own message."))
+
+    # reserved-id: the word wins over the widget, so "lt.setValue(1)" is read as a comparison with nothing on its left.
+    every_script = " ".join(all_scripts(page))
+    for path, node in widgets:
+        widget_id = node.get("id")
+        if widget_id in BUILT_IN_IDS:
+            findings.append(Finding(
+                "error", "reserved-id", path,
+                f"has the id '{widget_id}', which is a built-in variable. Validate refuses it as a reserved keyword. "
+                "Give the widget another id."))
+        elif widget_id in UNPARSED_IDS:
+            used = re.search(rf"(?<![\w.:$]){re.escape(widget_id)}\s*\.", code_only(every_script)) is not None
+            findings.append(Finding(
+                "error" if used else "warning", "reserved-id", path,
+                f"has the id '{widget_id}', a word the script language keeps for itself. "
+                + (f"A script here names it ({widget_id}.something), and that script does not parse: Validate reports "
+                   "a parsing error. " if used else "No script names it yet; the first one that does will not parse. ")
+                + f"Rename the widget, for example '{widget_id}Field'."))
 
     # onload-widget: widgets are not built yet when onLoad runs.
     for script in scripts_in(page.get("onLoad")):
