@@ -160,6 +160,19 @@
           "onChange": "<% noteField.setValue(self.value ? 'Flagged' : ''); %>"
         },
         {
+          "type": "text",
+          "id": "receiptNote",
+          "label": "Receipt",
+          "value": "none yet"
+        },
+        {
+          "type": "fileUploader",
+          "id": "receipt",
+          "label": "Receipt file",
+          "singular": true,
+          "onFileAdd": "<% receiptNote.setValue('file added'); %>"
+        },
+        {
           "type": "button",
           "id": "refresh",
           "label": "Refresh",

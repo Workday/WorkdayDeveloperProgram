@@ -26,6 +26,8 @@ Rules
   reserved-id         a widget id is a word the script language keeps for itself (lt, eq, not, if ...); a script that
                       names the widget does not parse. This one rule was measured with App Builder's Validate, which
                       reports the parsing error before any deploy
+  uploader-value      a fileUploader's onFileAdd script reads self.value; the uploader has no such property, the
+                      script stops with "Property Error found: value" and the widget error blocks the page's submit
 """
 
 from __future__ import annotations
@@ -55,6 +57,7 @@ WRAPPERS = ("section", "fieldSet")
 # last two. Tried and NOT refused, so not listed: in, is, instanceof, true, null, this, matches, contains.
 UNPARSED_IDS = ("lt", "gt", "le", "ge", "eq", "ne", "and", "or", "not", "empty", "div", "mod", "var", "function", "return", "if", "new")
 BUILT_IN_IDS = ("self", "site")
+SELF_VALUE = re.compile(r"(?<![\w.:$])self\.value(?!\w)")
 
 
 @dataclass(frozen=True)
@@ -263,6 +266,16 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                             "warning", "ticked-over-hidden", path,
                             f"starts ticked, but '{shown}' starts hidden and onChange does not run on load. The first "
                             f"click unticks the box and hides what was already hidden. Start the box at false."))
+
+        # uploader-value: seen in Debug Logs as "Exception thrown while processing 'onFileAdd' event ... Property Error
+        # found: value". Only onFileAdd was deployed and read; other uploader events are not judged here.
+        if node.get("type") == "fileUploader" and any(SELF_VALUE.search(code_only(s)) for s in scripts_in(node.get("onFileAdd"))):
+            findings.append(Finding(
+                "error", "uploader-value", f"{path} onFileAdd",
+                "reads self.value. A fileUploader has no value property, so the script stops with \"Property Error "
+                "found: value\", the widget shows \"A failure occurred while processing your request\" and that error "
+                "blocks the page's submit until a reload. The event itself runs: use it for what does not need the "
+                "file, such as clearing an error or setting another widget."))
 
         if node.get("type") == "column" and node.get("sortableAndFilterable") is True:
             cell = node.get("cellTemplate") or {}
