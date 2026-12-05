@@ -38,6 +38,10 @@ Rules
                       nothing is sent from it. The documented way is onSend returning the map. Measured with Validate
   uploader-value      a fileUploader's onFileAdd script reads self.value; the uploader has no such property, the
                       script stops with "Property Error found: value" and the widget error blocks the page's submit
+  invoke-not-deferred a script calls invoke() on an inbound endpoint that is not deferred; the script stops with
+                      "Unknown Function call: .invoke()" after any earlier call in it has already been sent
+  deferred-data       a script calls invoke() on a deferred endpoint and then reads the endpoint's data property; there
+                      is none ("Property Error found: data"), the response is the value invoke() returns
 """
 
 from __future__ import annotations
@@ -239,6 +243,35 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
 
     # reserved-id: the word wins over the widget, so "lt.setValue(1)" is read as a comparison with nothing on its left.
     every_script = " ".join(all_scripts(page))
+
+    # invoke-not-deferred and deferred-data: one deployed page, 5 December 2026, Debug Logs. A button script that called
+    # getComments.invoke() on a plain inbound GET stopped with "Unknown Function call: .invoke()" after its POST had
+    # already been sent; with a deferred GET, "var fresh = reloadComments.invoke(); grid.setRows(fresh.data)" redrew
+    # the grid, and "reloadComments.invoke(); grid.setRows(reloadComments.data)" stopped with "Property Error found:
+    # data". Validate reported nothing for any of them.
+    every_code = code_only(every_script)
+    for endpoint in page.get("endPoints", []):
+        name = endpoint.get("name") if isinstance(endpoint, dict) else None
+        if not name:
+            continue
+        is_deferred = endpoint.get("deferred") in (True, "true")
+        where = rf"(?<![\w.:$]){re.escape(name)}\s*\.\s*"
+        if not is_deferred and re.search(where + r"invoke\s*\(", every_code):
+            findings.append(Finding(
+                "error", "invoke-not-deferred", f"endpoint {name}",
+                f"a script calls {name}.invoke(), and {name} is not deferred. Only an endpoint with deferred true has "
+                "invoke(); the script stops there with \"Unknown Function call: .invoke()\", and any call the same "
+                "script made before that line has already been sent. To load the same data again from a script, add a "
+                f"second endpoint with the same url and deferred true, and read what its invoke() returns."))
+        # Only the measured case: the same script starts the call and then reads the property.
+        if is_deferred and any(re.search(where + r"invoke\s*\(", code) and re.search(where + r"data(?!\w)", code)
+                               for code in map(code_only, all_scripts(page))):
+            findings.append(Finding(
+                "error", "deferred-data", f"endpoint {name}",
+                f"a script calls {name}.invoke() and then reads {name}.data. The call leaves no data property on a "
+                "deferred endpoint; the script stops with \"Property Error found: data\". The response is what "
+                "invoke() returns: "
+                f"var result = {name}.invoke(); then result.data."))
     for path, node in widgets:
         widget_id = node.get("id")
         if widget_id in BUILT_IN_IDS:
