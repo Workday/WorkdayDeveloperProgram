@@ -9,6 +9,7 @@ error   hidden-dependency   failing.pmd: endpoint getManagers: url calls buildQu
 warning dropped-query       failing.pmd: endpoint notifyManagers: is an outbound GET with parameters in the url. An outbound GET drops everything after the question mark, so the call leaves without them. Put each parameter in values (outboundPath is the parameter name), or make it an inbound endpoint with deferred true and start it with notifyManagers.invoke().
 warning buried-error-detail failing.pmd: endpoint notifyManagers: has responseErrorDetail inside the endpoint. There it is ignored and a failed call shows only "A failure occurred while processing your request". Move the block to outboundData, beside outboundEndPoints, to show the service's own message.
 error   reserved-id         failing.pmd: pageBody > not: has the id 'not', a word the script language keeps for itself. A script here names it (not.something), and that script does not parse: Validate reports a parsing error. Rename the widget, for example 'notField'.
+error   reserved-name       failing.pmd: endpoint ne: is named 'ne', a word the script language keeps for itself. A script here reads it (ne.something), and that script does not parse: Validate reports a parsing error on the script, not on the endpoint. Rename the endpoint, for example 'getNe'.
 error   onload-widget       failing.pmd: onLoad: touches widget 'total'. Widgets do not exist when onLoad runs, so the page fails with "Unknown Variable found: total". Put the result in pageVariables here and read it from the widget's own value.
 error   forward-reference   failing.pmd: pageBody > total: 'value' reads widgets 'amountOne' and 'amountTwo', declared further down the page. That does not exist yet when this widget is built, and the page fails to open. Work the value out from endpoint data or pageVariables, and keep it current with setValue() from the other widget's onChange.
 error   unknown-widget      failing.pmd: pageBody > showWestern onChange: uses 'westernNamesection', which is not a widget id on this page. The script stops with a Page Error and none of its other lines take effect, including the ones before this one.
@@ -19,7 +20,7 @@ error   uploader-value      failing.pmd: pageBody > receipt onFileAdd: reads sel
 warning button-script       failing.pmd: pageBody > refresh: has onClick, which the build reports as an invalid property on a button. Use a widget with onChange for a script, or point the button at a task.
 error   button-script       failing.pmd: pageBody > refresh: has no taskReference or workdayTaskReference. The build stops with "You must specify either a taskReference or workdayTaskReference attribute for the button".
 error   unknown-provider    failing.pmd: endpoint getManagers: baseUrlType 'workday-wql' is not a key in the AMD dataProviders (workday-common). The build stops until it is added.
-1 page(s), 14 finding(s), 8 error(s)
+1 page(s), 15 finding(s), 9 error(s)
 ```
 
 Exit code 1.

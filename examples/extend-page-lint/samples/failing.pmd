@@ -32,6 +32,20 @@
           "code": 403
         }
       ]
+    },
+    {
+      "name": "ne",
+      "baseUrlType": "workday-common",
+      "url": "workers/me",
+      "authType": "sso",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
     }
   ],
   "outboundData": {
@@ -173,6 +187,12 @@
           "label": "Receipt file",
           "singular": true,
           "onFileAdd": "<% receiptNote.setValue('' + self.value); %>"
+        },
+        {
+          "type": "text",
+          "id": "newEmployeeNote",
+          "label": "New employee",
+          "value": "<% ne.descriptor %>"
         },
         {
           "type": "button",

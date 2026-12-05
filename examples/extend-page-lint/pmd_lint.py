@@ -26,6 +26,9 @@ Rules
   reserved-id         a widget id is a word the script language keeps for itself (lt, eq, not, if ...); a script that
                       names the widget does not parse. This one rule was measured with App Builder's Validate, which
                       reports the parsing error before any deploy
+  reserved-name       the same words as an inbound endpoint name or a grid rowVariableName: a script that reads the
+                      name does not parse. An endpoint named true or null validates and is then never reached, because
+                      the script reads the word as the value. Measured with Validate, like reserved-id
   uploader-value      a fileUploader's onFileAdd script reads self.value; the uploader has no such property, the
                       script stops with "Property Error found: value" and the widget error blocks the page's submit
 """
@@ -57,6 +60,9 @@ WRAPPERS = ("section", "fieldSet")
 # last two. Tried and NOT refused, so not listed: in, is, instanceof, true, null, this, matches, contains.
 UNPARSED_IDS = ("lt", "gt", "le", "ge", "eq", "ne", "and", "or", "not", "empty", "div", "mod", "var", "function", "return", "if", "new")
 BUILT_IN_IDS = ("self", "site")
+# An inbound endpoint with one of these names validates, and Validate then says it is "declared but never used" although
+# a widget reads <% true.data %>: the word is read as the value.
+LITERAL_NAMES = ("true", "null")
 SELF_VALUE = re.compile(r"(?<![\w.:$])self\.value(?!\w)")
 
 
@@ -218,6 +224,49 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 + (f"A script here names it ({widget_id}.something), and that script does not parse: Validate reports "
                    "a parsing error. " if used else "No script names it yet; the first one that does will not parse. ")
                 + f"Rename the widget, for example '{widget_id}Field'."))
+
+    # reserved-name: the same words on the other names a script can refer to. Measured with Validate on two probe
+    # pages: 27 inbound endpoints read as <% word.data %>, and 27 grids whose cell reads <% word.descriptor %>.
+    def names_it(word: str) -> bool:
+        return re.search(rf"(?<![\w.:$]){re.escape(word)}\s*\.", code_only(every_script)) is not None
+
+    for endpoint in page.get("endPoints", []):
+        name = endpoint.get("name") if isinstance(endpoint, dict) else None
+        where = f"endpoint {name}"
+        if name in UNPARSED_IDS:
+            used = names_it(name)
+            findings.append(Finding(
+                "error" if used else "warning", "reserved-name", where,
+                f"is named '{name}', a word the script language keeps for itself. "
+                + (f"A script here reads it ({name}.something), and that script does not parse: Validate reports a "
+                   "parsing error on the script, not on the endpoint. " if used
+                   else "No script reads it yet; the first one that does will not parse. ")
+                + f"Rename the endpoint, for example 'get{name[:1].upper()}{name[1:]}'."))
+        elif name in BUILT_IN_IDS:
+            findings.append(Finding(
+                "warning", "reserved-name", where,
+                f"is named '{name}', which is a built-in variable. Validate only warns that the id \"has already been "
+                "declared\"; a script that writes the name gets the built-in, not this endpoint. Rename the endpoint."))
+        elif name in LITERAL_NAMES:
+            findings.append(Finding(
+                "warning", "reserved-name", where,
+                f"is named '{name}'. A script that writes {name}.data parses, but it is read as the value {name}, not "
+                "as this endpoint: Validate reports the endpoint as declared but never used. Rename the endpoint."))
+    for path, node in widgets:
+        row_name = node.get("rowVariableName")
+        if row_name in BUILT_IN_IDS:
+            findings.append(Finding(
+                "error", "reserved-name", path,
+                f"has the rowVariableName '{row_name}', which is a built-in variable. Validate refuses it as a "
+                "reserved keyword. Use another name, for example 'row'."))
+        elif row_name in UNPARSED_IDS:
+            used = names_it(row_name)
+            findings.append(Finding(
+                "error" if used else "warning", "reserved-name", path,
+                f"has the rowVariableName '{row_name}', a word the script language keeps for itself. "
+                + (f"A cell reads it ({row_name}.something), and that script does not parse. " if used
+                   else "No cell reads it yet; the first one that does will not parse. ")
+                + "Use another name, for example 'row'."))
 
     # onload-widget: widgets are not built yet when onLoad runs.
     for script in scripts_in(page.get("onLoad")):
