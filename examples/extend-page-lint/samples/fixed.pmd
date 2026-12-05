@@ -209,7 +209,8 @@
         {
           "type": "textArea",
           "id": "noteText",
-          "label": "Note"
+          "label": "Note",
+          "onChange": "<% receiptNote.setValue('note edited'); %>"
         },
         {
           "type": "pageActionButton",

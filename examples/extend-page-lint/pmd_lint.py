@@ -29,8 +29,11 @@ Rules
   reserved-name       the same words as an inbound endpoint name or a grid rowVariableName: a script that reads the
                       name does not parse. An endpoint named true or null validates and is then never reached, because
                       the script reads the word as the value. Measured with Validate, like reserved-id
-  click-script        onClick on a text, richText, image, externalLink, instanceList or dropdown is an invalid property
-                      and never runs. Measured with Validate, which accepts onClick on a pageActionButton
+  click-script        onClick on an input widget, a section, a grid, an image or an externalLink is an invalid
+                      property and never runs. Measured with Validate, which accepts onClick on a pageActionButton
+  dead-event          an event name the widget type does not have: onEnter, onBlur, onFocus, onLoad, onSelect or
+                      onKeyUp on an input widget, onRowAdded or onRowRemoved on a grid (the names are onRowAdd and
+                      onRowRemove), onChange on an image, externalLink or column. Measured with Validate
   endpoint-body       an inbound endpoint carries body, data, payload or requestBody; each is an invalid property and
                       nothing is sent from it. The body of a deferred POST is described with values. Measured with Validate
   uploader-value      a fileUploader's onFileAdd script reads self.value; the uploader has no such property, the
@@ -57,7 +60,7 @@ LAMBDA = re.compile(r"(?:\(([^()]*)\)|([A-Za-z_]\w*))\s*=>")
 METHOD = re.compile(r"(?<![\w.:$])([A-Za-z_]\w*)\.(setVisible|setValue|setValues|setEnabled|setRequired|setLabel|setRows)\s*\(")
 ASSIGN = re.compile(r"(?<![\w.:$])([A-Za-z_]\w*)\.(visible|enabled|required|value|label)\s*=(?!=)")
 SHOWN = re.compile(r"([A-Za-z_]\w*)\.setVisible\s*\(\s*self\.value\s*\)")
-EVENTS = ("onChange", "onClick", "onEnter", "onRowAdded", "onRowRemoved", "onSelect")
+EVENTS = ("onChange", "onClick", "onEnter", "onRowAdded", "onRowRemoved", "onSelect", "onRowAdd", "onRowRemove", "onFileAdd", "onFileRemove")
 LOAD_TIME = ("value", "visible", "enabled", "required", "label", "values", "selectedValues", "selectedValuesAndDescriptors", "rows", "render")
 WRAPPERS = ("section", "fieldSet")
 # Validate answered "Parsing Error" for a script naming a widget with each of these ids, and "reserved keyword" for the
@@ -68,7 +71,14 @@ BUILT_IN_IDS = ("self", "site")
 # a widget reads <% true.data %>: the word is read as the value.
 LITERAL_NAMES = ("true", "null")
 # Validate: "You defined an invalid property in tag ...: onClick" for each of these; a button is judged by button-script.
-NO_CLICK = ("text", "richText", "image", "externalLink", "instanceList", "dropdown")
+NO_CLICK = ("text", "textArea", "number", "date", "currency", "time", "checkBox", "dropdown", "instanceList", "radioGroup",
+            "richText", "hidden", "image", "externalLink", "fileUploader", "section", "fieldSet", "grid", "title", "column")
+# Validate, same day, two probe pages: every event name tried on every widget type above. What each type accepted:
+# onChange on all of them except image, externalLink and column; onFileAdd and onFileRemove on a fileUploader; onRowAdd
+# and onRowRemove on a grid. Everything else below was an invalid property wherever it was tried.
+DEAD_EVENTS = ("onEnter", "onBlur", "onFocus", "onLoad", "onSelect", "onKeyUp")
+DEAD_GRID_EVENTS = ("onRowAdded", "onRowRemoved", "onRowSelected", "onSort", "onAdd", "onRemove")
+NO_CHANGE = ("image", "externalLink", "column")
 # Validate: invalid property on an inbound endpoint for each of these.
 BODY_GUESSES = ("body", "data", "payload", "requestBody", "bodyExpression", "parameters")
 SELF_VALUE = re.compile(r"(?<![\w.:$])self\.value(?!\w)")
@@ -371,6 +381,21 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 "warning", "click-script", path,
                 f"is a {node['type']} with onClick, which Validate reports as an invalid property, so the script never "
                 "runs. Validate accepts onClick on a pageActionButton; onChange on an input widget also runs a script."))
+
+        # dead-event: an event name the widget type does not have. Validate calls it an invalid property.
+        if node.get("type") in NO_CLICK:
+            dead = [key for key in DEAD_EVENTS if key in node]
+            if node["type"] == "grid":
+                dead += [key for key in DEAD_GRID_EVENTS if key in node]
+            if node["type"] in NO_CHANGE and "onChange" in node:
+                dead.append("onChange")
+            if dead:
+                hint = (" A grid accepts onRowAdd and onRowRemove." if node["type"] == "grid"
+                        else " A fileUploader accepts onFileAdd and onFileRemove." if node["type"] == "fileUploader" else "")
+                findings.append(Finding(
+                    "warning", "dead-event", path,
+                    f"is a {node['type']} with {', '.join(dead)}, which Validate reports as an invalid property, so the "
+                    f"script never runs.{hint}"))
 
         if node.get("type") == "instanceList" and "selectedValues" in node and "selectedValuesAndDescriptors" not in node:
             empty = any(re.fullmatch(r"\s*\[\s*\]\s*", script) for script in scripts_in(node.get("values"))) or node.get("values") == []

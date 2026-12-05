@@ -18,11 +18,12 @@ warning ticked-over-hidden  failing.pmd: pageBody > showWestern: starts ticked, 
 warning hidden-selection    failing.pmd: pageBody > ledger: has selectedValues but an empty values list. A selected id is only shown when it is also in values, so the saved value will not appear. Use selectedValuesAndDescriptors with id and descriptor, or fill values first.
 warning dead-sort           failing.pmd: pageBody > models > model: is sortable, but its cell is a section. The header gets no sort or filter menu and the build does not warn. Make the visible widget the cellTemplate itself and move hidden fields to a column that is not sortable.
 error   uploader-value      failing.pmd: pageBody > receipt onFileAdd: reads self.value. A fileUploader has no value property, so the script stops with "Property Error found: value", the widget shows "A failure occurred while processing your request" and that error blocks the page's submit until a reload. The event itself runs: use it for what does not need the file, such as clearing an error or setting another widget.
+warning dead-event          failing.pmd: pageBody > noteText: is a textArea with onBlur, which Validate reports as an invalid property, so the script never runs.
 warning click-script        failing.pmd: pageBody > addNoteLink: is a richText with onClick, which Validate reports as an invalid property, so the script never runs. Validate accepts onClick on a pageActionButton; onChange on an input widget also runs a script.
 warning button-script       failing.pmd: pageBody > refresh: has onClick, which the build reports as an invalid property on a button. Use a widget with onChange for a script, or point the button at a task.
 error   button-script       failing.pmd: pageBody > refresh: has no taskReference or workdayTaskReference. The build stops with "You must specify either a taskReference or workdayTaskReference attribute for the button".
 error   unknown-provider    failing.pmd: endpoint getManagers: baseUrlType 'workday-wql' is not a key in the AMD dataProviders (workday-common). The build stops until it is added.
-1 page(s), 17 finding(s), 9 error(s)
+1 page(s), 18 finding(s), 9 error(s)
 ```
 
 Exit code 1.

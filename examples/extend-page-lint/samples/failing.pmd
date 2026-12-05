@@ -206,7 +206,8 @@
         {
           "type": "textArea",
           "id": "noteText",
-          "label": "Note"
+          "label": "Note",
+          "onBlur": "<% receiptNote.setValue('note edited'); %>"
         },
         {
           "type": "richText",
