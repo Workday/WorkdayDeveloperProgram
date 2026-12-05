@@ -1,0 +1,236 @@
+{
+  "id": "samplePage",
+  "securityDomains": [
+    "SampleDomain"
+  ],
+  "script": "<% const buildQuery = function(workerId) { return 'data?query=' + string:urlEncode(`SELECT worker FROM allWorkers WHERE worker in ({{workerId}})`); }; %>",
+  "endPoints": [
+    {
+      "name": "getCurrentUser",
+      "baseUrlType": "workday-common",
+      "url": "workers/me",
+      "authType": "sso",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
+    },
+    {
+      "name": "getManagers",
+      "baseUrlType": "workday-wql",
+      "authType": "sso",
+      "url": "<% buildQuery(getCurrentUser.id) %>",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
+    },
+    {
+      "name": "getNewEmployee",
+      "baseUrlType": "workday-common",
+      "url": "workers/me",
+      "authType": "sso",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
+    },
+    {
+      "name": "addNote",
+      "baseUrlType": "workday-common",
+      "url": "workers/me/notes",
+      "authType": "sso",
+      "httpMethod": "POST",
+      "deferred": true,
+      "onSend": "<% { 'text': noteText.value } %>",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
+    }
+  ],
+  "outboundData": {
+    "outboundEndPoints": [
+      {
+        "name": "notifyManagers",
+        "baseUrlType": "workday-common",
+        "httpMethod": "GET",
+        "authType": "sso",
+        "url": "workers",
+        "failOnStatusCodes": [
+          {
+            "code": 400
+          },
+          {
+            "code": 403
+          }
+        ],
+        "values": [
+          {
+            "outboundPath": "limit",
+            "value": "1"
+          },
+          {
+            "outboundPath": "search",
+            "value": "manager"
+          }
+        ]
+      }
+    ],
+    "responseErrorDetail": {
+      "errorSummary": "<% error %>",
+      "errors": "<% list:mapAttribute(errors, 'error') %>"
+    }
+  },
+  "onLoad": "<% pageVariables.total = getManagers.total; %>",
+  "presentation": {
+    "pageType": "edit",
+    "title": {
+      "type": "title",
+      "label": "Sample page"
+    },
+    "body": {
+      "type": "section",
+      "id": "pageBody",
+      "children": [
+        {
+          "type": "text",
+          "id": "total",
+          "label": "Total",
+          "enabled": false,
+          "value": "<% pageVariables.total %>"
+        },
+        {
+          "type": "number",
+          "id": "amountOne",
+          "label": "Amount one",
+          "onChange": "<% total.setValue(amountOne.value + amountTwo.value); %>"
+        },
+        {
+          "type": "number",
+          "id": "amountTwo",
+          "label": "Amount two",
+          "onChange": "<% total.setValue(amountOne.value + amountTwo.value); %>"
+        },
+        {
+          "type": "checkBox",
+          "id": "showWestern",
+          "label": "Enter Western script",
+          "value": "<% false %>",
+          "onChange": "<% westernNameSection.setVisible(self.value); westernName.required = self.value; %>"
+        },
+        {
+          "type": "section",
+          "id": "westernNameSection",
+          "visible": false,
+          "children": [
+            {
+              "type": "text",
+              "id": "westernName",
+              "label": "Western name"
+            }
+          ]
+        },
+        {
+          "type": "instanceList",
+          "id": "ledger",
+          "label": "Ledger account",
+          "multiSelect": true,
+          "values": "<% [] %>",
+          "selectedValuesAndDescriptors": "<% [{'id':'a1','descriptor':'Alpha'}] %>"
+        },
+        {
+          "type": "grid",
+          "id": "models",
+          "label": "Models",
+          "rows": "<% [{'model':'Zeta'},{'model':'Alpha'}] %>",
+          "rowVariableName": "row",
+          "doNotAdd": true,
+          "doNotRemove": true,
+          "columns": [
+            {
+              "type": "column",
+              "columnId": "model",
+              "label": "Model",
+              "sortableAndFilterable": true,
+              "cellTemplate": {
+                "type": "text",
+                "id": "modelValue",
+                "enabled": false,
+                "value": "<% row.model %>"
+              }
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "noteField",
+          "label": "Note"
+        },
+        {
+          "type": "checkBox",
+          "id": "flagNote",
+          "label": "Flag this request",
+          "value": false,
+          "onChange": "<% noteField.setValue(self.value ? 'Flagged' : ''); %>"
+        },
+        {
+          "type": "text",
+          "id": "receiptNote",
+          "label": "Receipt",
+          "value": "none yet"
+        },
+        {
+          "type": "fileUploader",
+          "id": "receipt",
+          "label": "Receipt file",
+          "singular": true,
+          "onFileAdd": "<% receiptNote.setValue('file added'); %>"
+        },
+        {
+          "type": "text",
+          "id": "newEmployeeNote",
+          "label": "New employee",
+          "value": "<% getNewEmployee.descriptor %>"
+        },
+        {
+          "type": "textArea",
+          "id": "noteText",
+          "label": "Note",
+          "onChange": "<% receiptNote.setValue('note edited'); %>"
+        },
+        {
+          "type": "pageActionButton",
+          "id": "addNoteLink",
+          "label": "Add note",
+          "onClick": "<% addNote.invoke(); %>"
+        },
+        {
+          "type": "button",
+          "id": "refresh",
+          "label": "Refresh",
+          "action": "SECONDARY",
+          "taskReference": {
+            "taskId": "samplePage"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,236 @@
+{
+  "id": "samplePage",
+  "securityDomains": [
+    "SampleDomain"
+  ],
+  "script": "<% const buildQuery = function() { return 'data?query=' + string:urlEncode(`SELECT worker FROM allWorkers WHERE worker in ({{getCurrentUser.id}})`); }; %>",
+  "endPoints": [
+    {
+      "name": "getCurrentUser",
+      "baseUrlType": "workday-common",
+      "url": "workers/me",
+      "authType": "sso",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
+    },
+    {
+      "name": "getManagers",
+      "baseUrlType": "workday-wql",
+      "authType": "sso",
+      "url": "<% buildQuery() %>",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
+    },
+    {
+      "name": "ne",
+      "baseUrlType": "workday-common",
+      "url": "workers/me",
+      "authType": "sso",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
+    },
+    {
+      "name": "addNote",
+      "baseUrlType": "workday-common",
+      "url": "workers/me/notes",
+      "authType": "sso",
+      "httpMethod": "POST",
+      "deferred": true,
+      "body": "<% {'text': noteText.value} %>",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
+    }
+  ],
+  "outboundData": {
+    "outboundEndPoints": [
+      {
+        "name": "notifyManagers",
+        "baseUrlType": "workday-common",
+        "httpMethod": "GET",
+        "authType": "sso",
+        "url": "workers?limit=1&search=manager",
+        "failOnStatusCodes": [
+          {
+            "code": 400
+          },
+          {
+            "code": 403
+          }
+        ],
+        "responseErrorDetail": {
+          "errorSummary": "<% error %>",
+          "errors": "<% list:mapAttribute(errors, 'error') %>"
+        }
+      }
+    ]
+  },
+  "onLoad": "<% total.setValue(getManagers.total); %>",
+  "presentation": {
+    "pageType": "edit",
+    "title": {
+      "type": "title",
+      "label": "Sample page"
+    },
+    "body": {
+      "type": "section",
+      "id": "pageBody",
+      "children": [
+        {
+          "type": "text",
+          "id": "total",
+          "label": "Total",
+          "enabled": false,
+          "value": "<% amountOne.value + amountTwo.value %>"
+        },
+        {
+          "type": "number",
+          "id": "amountOne",
+          "label": "Amount one",
+          "onChange": "<% total.setValue(amountOne.value + amountTwo.value); %>"
+        },
+        {
+          "type": "number",
+          "id": "amountTwo",
+          "label": "Amount two",
+          "onChange": "<% total.setValue(amountOne.value + amountTwo.value); %>"
+        },
+        {
+          "type": "checkBox",
+          "id": "showWestern",
+          "label": "Enter Western script",
+          "value": "<% true %>",
+          "onChange": "<% westernNameSection.setVisible(self.value); westernNamesection.setVisible(self.value); %>"
+        },
+        {
+          "type": "section",
+          "id": "westernNameSection",
+          "visible": false,
+          "children": [
+            {
+              "type": "text",
+              "id": "westernName",
+              "label": "Western name"
+            }
+          ]
+        },
+        {
+          "type": "instanceList",
+          "id": "ledger",
+          "label": "Ledger account",
+          "multiSelect": true,
+          "values": "<% [] %>",
+          "selectedValues": "<% ['a1'] %>"
+        },
+        {
+          "type": "grid",
+          "id": "models",
+          "label": "Models",
+          "rows": "<% [{'model':'Zeta'},{'model':'Alpha'}] %>",
+          "rowVariableName": "row",
+          "doNotAdd": true,
+          "doNotRemove": true,
+          "columns": [
+            {
+              "type": "column",
+              "columnId": "model",
+              "label": "Model",
+              "sortableAndFilterable": true,
+              "cellTemplate": {
+                "type": "section",
+                "id": "modelCell",
+                "children": [
+                  {
+                    "type": "text",
+                    "id": "modelValue",
+                    "enabled": false,
+                    "value": "<% row.model %>"
+                  },
+                  {
+                    "type": "text",
+                    "id": "modelId",
+                    "visible": false,
+                    "value": "<% row.model %>"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "not",
+          "label": "Note"
+        },
+        {
+          "type": "checkBox",
+          "id": "flagNote",
+          "label": "Flag this request",
+          "value": false,
+          "onChange": "<% not.setValue(self.value ? 'Flagged' : ''); %>"
+        },
+        {
+          "type": "text",
+          "id": "receiptNote",
+          "label": "Receipt",
+          "value": "none yet"
+        },
+        {
+          "type": "fileUploader",
+          "id": "receipt",
+          "label": "Receipt file",
+          "singular": true,
+          "onFileAdd": "<% receiptNote.setValue('' + self.value); %>"
+        },
+        {
+          "type": "text",
+          "id": "newEmployeeNote",
+          "label": "New employee",
+          "value": "<% ne.descriptor %>"
+        },
+        {
+          "type": "textArea",
+          "id": "noteText",
+          "label": "Note",
+          "onBlur": "<% receiptNote.setValue('note edited'); %>"
+        },
+        {
+          "type": "richText",
+          "id": "addNoteLink",
+          "value": "Add note",
+          "onClick": "<% addNote.invoke(); receiptNote.setValue('' + addNote.data); %>"
+        },
+        {
+          "type": "button",
+          "id": "refresh",
+          "label": "Refresh",
+          "action": "SECONDARY",
+          "onClick": "<% getManagers.invoke(); %>"
+        }
+      ]
+    }
+  }
+}
