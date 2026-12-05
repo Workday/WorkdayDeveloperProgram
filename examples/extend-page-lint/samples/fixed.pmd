@@ -54,7 +54,15 @@
       "authType": "sso",
       "httpMethod": "POST",
       "deferred": true,
-      "onSend": "<% { 'text': noteText.value } %>"
+      "onSend": "<% { 'text': noteText.value } %>",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
     }
   ],
   "outboundData": {
