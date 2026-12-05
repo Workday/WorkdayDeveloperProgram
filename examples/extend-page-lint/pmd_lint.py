@@ -29,6 +29,10 @@ Rules
   reserved-name       the same words as an inbound endpoint name or a grid rowVariableName: a script that reads the
                       name does not parse. An endpoint named true or null validates and is then never reached, because
                       the script reads the word as the value. Measured with Validate, like reserved-id
+  click-script        onClick on a text, richText, image, externalLink, instanceList or dropdown is an invalid property
+                      and never runs. Measured with Validate, which accepts onClick on a pageActionButton
+  endpoint-body       an inbound endpoint carries body, data, payload or requestBody; each is an invalid property and
+                      nothing is sent from it. The body of a deferred POST is described with values. Measured with Validate
   uploader-value      a fileUploader's onFileAdd script reads self.value; the uploader has no such property, the
                       script stops with "Property Error found: value" and the widget error blocks the page's submit
 """
@@ -63,6 +67,10 @@ BUILT_IN_IDS = ("self", "site")
 # An inbound endpoint with one of these names validates, and Validate then says it is "declared but never used" although
 # a widget reads <% true.data %>: the word is read as the value.
 LITERAL_NAMES = ("true", "null")
+# Validate: "You defined an invalid property in tag ...: onClick" for each of these; a button is judged by button-script.
+NO_CLICK = ("text", "richText", "image", "externalLink", "instanceList", "dropdown")
+# Validate: invalid property on an inbound endpoint for each of these.
+BODY_GUESSES = ("body", "data", "payload", "requestBody", "bodyExpression", "parameters")
 SELF_VALUE = re.compile(r"(?<![\w.:$])self\.value(?!\w)")
 
 
@@ -207,6 +215,16 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 "\"A failure occurred while processing your request\". Move the block to outboundData, beside "
                 "outboundEndPoints, to show the service's own message."))
 
+    # endpoint-body: Validate on a deferred inbound POST carrying each guess. values and onSend were accepted.
+    for endpoint in page.get("endPoints", []):
+        guesses = [key for key in BODY_GUESSES if isinstance(endpoint, dict) and key in endpoint]
+        if guesses:
+            findings.append(Finding(
+                "warning", "endpoint-body", f"endpoint {endpoint.get('name')}",
+                f"has {', '.join(guesses)}, which Validate reports as an invalid property on an inbound endpoint, so "
+                "nothing is sent from it. Describe the request body with values (outboundPath and value), as on an "
+                "outbound endpoint."))
+
     # reserved-id: the word wins over the widget, so "lt.setValue(1)" is read as a comparison with nothing on its left.
     every_script = " ".join(all_scripts(page))
     for path, node in widgets:
@@ -346,6 +364,13 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                     "error", "button-script", path,
                     "has no taskReference or workdayTaskReference. The build stops with \"You must specify either a "
                     "taskReference or workdayTaskReference attribute for the button\"."))
+
+        # click-script: Validate, 5 December 2026, one probe page with onClick on each widget type.
+        if node.get("type") in NO_CLICK and "onClick" in node:
+            findings.append(Finding(
+                "warning", "click-script", path,
+                f"is a {node['type']} with onClick, which Validate reports as an invalid property, so the script never "
+                "runs. Validate accepts onClick on a pageActionButton; onChange on an input widget also runs a script."))
 
         if node.get("type") == "instanceList" and "selectedValues" in node and "selectedValuesAndDescriptors" not in node:
             empty = any(re.fullmatch(r"\s*\[\s*\]\s*", script) for script in scripts_in(node.get("values"))) or node.get("values") == []

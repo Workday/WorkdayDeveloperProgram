@@ -46,6 +46,20 @@
           "code": 403
         }
       ]
+    },
+    {
+      "name": "addNote",
+      "baseUrlType": "workday-common",
+      "url": "workers/me/notes",
+      "authType": "sso",
+      "httpMethod": "POST",
+      "deferred": true,
+      "values": [
+        {
+          "outboundPath": "text",
+          "value": "<% noteText.value %>"
+        }
+      ]
     }
   ],
   "outboundData": {
@@ -191,6 +205,17 @@
           "id": "newEmployeeNote",
           "label": "New employee",
           "value": "<% getNewEmployee.descriptor %>"
+        },
+        {
+          "type": "textArea",
+          "id": "noteText",
+          "label": "Note"
+        },
+        {
+          "type": "pageActionButton",
+          "id": "addNoteLink",
+          "label": "Add note",
+          "onClick": "<% addNote.invoke(); %>"
         },
         {
           "type": "button",
