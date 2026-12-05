@@ -54,12 +54,7 @@
       "authType": "sso",
       "httpMethod": "POST",
       "deferred": true,
-      "values": [
-        {
-          "outboundPath": "text",
-          "value": "<% noteText.value %>"
-        }
-      ]
+      "onSend": "<% { 'text': noteText.value } %>"
     }
   ],
   "outboundData": {

@@ -35,7 +35,7 @@ Rules
                       onKeyUp on an input widget, onRowAdded or onRowRemoved on a grid (the names are onRowAdd and
                       onRowRemove), onChange on an image, externalLink or column. Measured with Validate
   endpoint-body       an inbound endpoint carries body, data, payload or requestBody; each is an invalid property and
-                      nothing is sent from it. The body of a deferred POST is described with values. Measured with Validate
+                      nothing is sent from it. The documented way is onSend returning the map. Measured with Validate
   uploader-value      a fileUploader's onFileAdd script reads self.value; the uploader has no such property, the
                       script stops with "Property Error found: value" and the widget error blocks the page's submit
 """
@@ -60,7 +60,8 @@ LAMBDA = re.compile(r"(?:\(([^()]*)\)|([A-Za-z_]\w*))\s*=>")
 METHOD = re.compile(r"(?<![\w.:$])([A-Za-z_]\w*)\.(setVisible|setValue|setValues|setEnabled|setRequired|setLabel|setRows)\s*\(")
 ASSIGN = re.compile(r"(?<![\w.:$])([A-Za-z_]\w*)\.(visible|enabled|required|value|label)\s*=(?!=)")
 SHOWN = re.compile(r"([A-Za-z_]\w*)\.setVisible\s*\(\s*self\.value\s*\)")
-EVENTS = ("onChange", "onClick", "onEnter", "onRowAdded", "onRowRemoved", "onSelect", "onRowAdd", "onRowRemove", "onFileAdd", "onFileRemove")
+EVENTS = ("onChange", "onClick", "onEnter", "onRowAdded", "onRowRemoved", "onSelect", "onRowAdd", "onRowRemove", "onFileAdd", "onFileRemove",
+          "onRowSelect", "onSearch", "onPanelAdd", "onPanelRemove")
 LOAD_TIME = ("value", "visible", "enabled", "required", "label", "values", "selectedValues", "selectedValuesAndDescriptors", "rows", "render")
 WRAPPERS = ("section", "fieldSet")
 # Validate answered "Parsing Error" for a script naming a widget with each of these ids, and "reserved keyword" for the
@@ -225,15 +226,16 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 "\"A failure occurred while processing your request\". Move the block to outboundData, beside "
                 "outboundEndPoints, to show the service's own message."))
 
-    # endpoint-body: Validate on a deferred inbound POST carrying each guess. values and onSend were accepted.
+    # endpoint-body: Validate on a deferred inbound POST carrying each guess. onSend and values were accepted; onSend
+    # is the documented one (Reference: PMD Scripting Events), values on an inbound POST is not documented or measured.
     for endpoint in page.get("endPoints", []):
         guesses = [key for key in BODY_GUESSES if isinstance(endpoint, dict) and key in endpoint]
         if guesses:
             findings.append(Finding(
                 "warning", "endpoint-body", f"endpoint {endpoint.get('name')}",
                 f"has {', '.join(guesses)}, which Validate reports as an invalid property on an inbound endpoint, so "
-                "nothing is sent from it. Describe the request body with values (outboundPath and value), as on an "
-                "outbound endpoint."))
+                "nothing is sent from it. Workday's events reference gives the body of a POST inbound endpoint with "
+                "onSend, a script that returns the map to send."))
 
     # reserved-id: the word wins over the widget, so "lt.setValue(1)" is read as a comparison with nothing on its left.
     every_script = " ".join(all_scripts(page))
@@ -351,8 +353,8 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 "error", "uploader-value", f"{path} onFileAdd",
                 "reads self.value. A fileUploader has no value property, so the script stops with \"Property Error "
                 "found: value\", the widget shows \"A failure occurred while processing your request\" and that error "
-                "blocks the page's submit until a reload. The event itself runs: use it for what does not need the "
-                "file, such as clearing an error or setting another widget."))
+                "blocks the page's submit until a reload. The event itself runs. Workday's events reference gives "
+                "event.row (for example event.row.fileName) as the way to read the added file; that was not deployed here."))
 
         if node.get("type") == "column" and node.get("sortableAndFilterable") is True:
             cell = node.get("cellTemplate") or {}
