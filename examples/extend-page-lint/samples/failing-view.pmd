@@ -1,0 +1,98 @@
+{
+  "id": "sampleRecords",
+  "securityDomains": [
+    "SampleDomain"
+  ],
+  "endPoints": [
+    {
+      "name": "getRecords",
+      "baseUrlType": "workday-wql",
+      "authType": "sso",
+      "url": "<% 'data?query=' + string:urlEncode('SELECT employeeID, businessTitle FROM allActiveAndTerminatedWorkers WHERE currentlyActive = ' + (queryParams.status == 'inactive' ? 'false' : 'true')) %>",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
+    }
+  ],
+  "presentation": {
+    "pageType": "view",
+    "title": {
+      "type": "title",
+      "label": "Records"
+    },
+    "body": {
+      "type": "section",
+      "children": [
+        {
+          "type": "text",
+          "id": "statusShown",
+          "label": "Showing",
+          "value": "<% empty queryParams.status ? 'active' : queryParams.status %>"
+        },
+        {
+          "type": "externalLink",
+          "id": "firstRecord",
+          "label": "First record",
+          "descriptor": "<% 'Open ' + getRecords.data[0].employeeID %>",
+          "url": "<% 'https://www.example.com/records?id=' + getRecords.data[0].employeeID %>"
+        },
+        {
+          "type": "externalLink",
+          "id": "otherStatus",
+          "label": "Same status elsewhere",
+          "descriptor": "Open the report",
+          "url": "<% 'https://www.example.com/report?status=' + statusShown.value %>"
+        },
+        {
+          "type": "externalLink",
+          "id": "inactiveLink",
+          "label": "Inactive",
+          "descriptor": "Inactive records",
+          "url": "<% '/' + tenant + '/d/wday/app/sampleApp_abc123/sampleApp_abc123/sampleRecords.htmld?status=inactive' %>"
+        },
+        {
+          "type": "externalLink",
+          "id": "activeLink",
+          "label": "Active",
+          "descriptor": "Active records",
+          "url": "<% '/' + tenant + '/d/wday/app/sampleApp_abc123/sampleApp_abc123/sampleRecords.htmld?status=active' %>"
+        },
+        {
+          "type": "grid",
+          "id": "recordsGrid",
+          "label": "Records",
+          "rows": "<% getRecords.data %>",
+          "rowVariableName": "record",
+          "columns": [
+            {
+              "type": "column",
+              "columnId": "idColumn",
+              "label": "Employee ID",
+              "cellTemplate": {
+                "type": "text",
+                "id": "recordId",
+                "value": "<% record.employeeID %>"
+              }
+            },
+            {
+              "type": "column",
+              "columnId": "linkColumn",
+              "label": "Link",
+              "cellTemplate": {
+                "type": "externalLink",
+                "id": "recordLink",
+                "descriptor": "<% 'Open ' + record.employeeID %>",
+                "url": "<% 'https://www.example.com/records?id=' + record.employeeID %>"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

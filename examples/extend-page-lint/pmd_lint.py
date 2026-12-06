@@ -13,6 +13,8 @@ Rules
                       page cannot see the dependency and builds the url before the other call has answered
   onload-widget       the page onLoad script touches a widget; widgets do not exist yet when onLoad runs
   forward-reference   a widget's load-time property reads a widget declared further down the page
+  view-widget-read    on a view page a widget's property reads another widget; the page fails to open with "Unknown
+                      Variable found", and Validate reports nothing
   unknown-widget      an event script calls a method on an id that is not on the page; the whole script is cancelled
   dead-sort           a sortable column whose cell is wrapped in a section or fieldSet gets no sort or filter menu
   button-script       a button with onClick, or without a task reference, is refused or ignored by the build
@@ -341,11 +343,31 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 f"\"Unknown Variable found: {touched[0]}\". Put the result in pageVariables here and read it from the "
                 f"widget's own value."))
 
+    is_view = str(page.get("presentation", {}).get("pageType", "")).lower() == "view"
+
     for index, (path, node) in enumerate(widgets):
         own_id = node.get("id")
 
+        # view-widget-read: one deployed view page, 6 December 2026. An externalLink whose url read qp.value, where qp
+        # was a text widget declared ABOVE it, passed Validate and the build; on the tenant the page showed "1 Error"
+        # and Debug Logs had "Unknown Variable found: qp.value". The same page without that one property loaded. The
+        # documentation has the rule in one line under the render attribute: "On view pages, a tag can't reference
+        # other tags". On a view page this rule replaces forward-reference, so a widget is reported once.
+        if is_view:
+            for key, value in node.items():
+                for script in scripts_in(value):
+                    others = {name for name in names_in(script) & set(order) if name != own_id}
+                    read_here = sorted(others - locals_of(script) - row_names - endpoint_names)
+                    if read_here:
+                        findings.append(Finding(
+                            "error", "view-widget-read", path,
+                            f"'{key}' reads {listed(read_here)}. This is a view page, and on a view page a widget "
+                            f"cannot read another widget: the page fails to open with \"Unknown Variable found: "
+                            f"{read_here[0]}\" although Validate reports nothing. Read what that widget reads "
+                            f"instead: the endpoint data, queryParams or pageVariables."))
+
         # forward-reference: a load-time property that reads a widget declared later.
-        for key in LOAD_TIME:
+        for key in () if is_view else LOAD_TIME:
             for script in scripts_in(node.get(key)):
                 later = {name for name in names_in(script) & set(order) if order[name] > index and name != own_id}
                 ahead = sorted(later - locals_of(script) - row_names)
