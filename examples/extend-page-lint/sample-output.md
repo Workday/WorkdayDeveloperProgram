@@ -5,6 +5,7 @@ Produced by the script in this folder.
 ## `python pmd_lint.py samples/failing.pmd --amd samples/failing.amd`
 
 ```
+error   script-value        failing.pmd: page script, pageLimit: the script block declares 'pageLimit' with a value that is not a function. The page fails on load with a Page Error and no line in the Debug Logs, and Validate does not report it. A script block holds function declarations only: write var pageLimit = function() { return ...; }; and call pageLimit().
 error   hidden-dependency   failing.pmd: endpoint getManagers: url calls buildQuery(), which reads endpoint 'getCurrentUser' inside itself. The page orders calls from what the url expression names, so this url is built before 'getCurrentUser' has answered and the page fails with "Unknown Variable found: getCurrentUser". Pass the value in instead: buildQuery(getCurrentUser.<field>).
 warning dropped-query       failing.pmd: endpoint notifyManagers: is an outbound GET with parameters in the url. An outbound GET drops everything after the question mark, so the call leaves without them. Put each parameter in values (outboundPath is the parameter name), or make it an inbound endpoint with deferred true and start it with notifyManagers.invoke().
 warning buried-error-detail failing.pmd: endpoint notifyManagers: has responseErrorDetail inside the endpoint. There it is ignored and a failed call shows only "A failure occurred while processing your request". Move the block to outboundData, beside outboundEndPoints, to show the service's own message.
@@ -27,7 +28,7 @@ warning button-script       failing.pmd: pageBody > refresh: has onClick, which 
 error   button-script       failing.pmd: pageBody > refresh: has no taskReference or workdayTaskReference. The build stops with "You must specify either a taskReference or workdayTaskReference attribute for the button".
 error   cell-path           failing.pmd: column pickCode: a script reads childrenMap.pickCode.childrenMap, but the cell of 'pickCode' is a text, not a fieldSet. The script stops with "Property Error found: childrenMap". The cell itself is childrenMap.pickCode, so its value is childrenMap.pickCode.value; the second childrenMap exists only when the cellTemplate is a fieldSet.
 error   unknown-provider    failing.pmd: endpoint getManagers: baseUrlType 'workday-wql' is not a key in the AMD dataProviders (workday-common). The build stops until it is added.
-1 page(s), 22 finding(s), 13 error(s)
+1 page(s), 23 finding(s), 14 error(s)
 ```
 
 Exit code 1.

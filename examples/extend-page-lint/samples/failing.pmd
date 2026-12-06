@@ -3,7 +3,7 @@
   "securityDomains": [
     "SampleDomain"
   ],
-  "script": "<% const buildQuery = function() { return 'data?query=' + string:urlEncode(`SELECT worker FROM allWorkers WHERE worker in ({{getCurrentUser.id}})`); }; %>",
+  "script": "<% var pageLimit = 100; const buildQuery = function() { return 'data?query=' + string:urlEncode(`SELECT worker FROM allWorkers WHERE worker in ({{getCurrentUser.id}})`); }; %>",
   "endPoints": [
     {
       "name": "getCurrentUser",

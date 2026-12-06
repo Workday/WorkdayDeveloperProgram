@@ -48,6 +48,8 @@ Rules
                       found: event"), and a failing onRowAdd also stops the row from being added
   cell-path           a script reads childrenMap.<column>.childrenMap on a column whose cell is not a fieldSet; the
                       script stops with "Property Error found: childrenMap". The cell's value is childrenMap.<column>.value
+  script-value        the page's script block declares a variable that is not a function; the page then fails on load
+                      with a Page Error and no Debug Log line, although Validate and the deploy both pass
 """
 
 from __future__ import annotations
@@ -96,6 +98,7 @@ SELF_VALUE = re.compile(r"(?<![\w.:$])self\.value(?!\w)")
 # Deployed: reading event in either of these stops the script with "Unknown Variable found: event".
 NO_EVENT_OBJECT = ("onRowSelect", "onRowAdd")
 CELL_OF_CELL = re.compile(r"\.childrenMap\.([A-Za-z_]\w*)\.childrenMap\b")
+DECLARED = re.compile(r"(?<![\w.$])(?:var|let|const)\s+([A-Za-z_]\w*)\s*=\s*(function\b)?")
 
 
 @dataclass(frozen=True)
@@ -172,6 +175,16 @@ def function_bodies(script: str) -> dict[str, tuple[set[str], str]]:
     return out
 
 
+def top_level_values(script: str) -> list[str]:
+    """Names a script declares outside every function with a value that is not a function, in the order written."""
+    code = code_only(script)
+    depth_at, depth = [], 0
+    for char in code:
+        depth_at.append(depth)
+        depth += {"{": 1, "}": -1}.get(char, 0)
+    return [m.group(1) for m in DECLARED.finditer(code) if depth_at[m.start()] == 0 and not m.group(2)]
+
+
 def walk(node: Any, path: str, out: list[tuple[str, dict]], row_names: set[str]) -> None:
     """Every widget in document order, with a readable path. Collects grid row variable names on the way."""
     if isinstance(node, dict):
@@ -202,6 +215,18 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
     endpoint_names = {e["name"] for e in endpoints if e.get("name")}
     page_script = " ".join(scripts_in(page.get("script")))
     functions = function_bodies(page_script)
+
+    # script-value: six deployed edit pages, 6 December 2026. "<% var first = 'xy'; var getFirst = function() {...}; %>"
+    # in the page's script block gave a Page Error on load whether or not anything read first, with no Debug Log line;
+    # so did "var fee = 75;". The same page with functions only loaded. Validate said "No Validation Issues" for both.
+    # Only a text and a number were deployed; a list or a map at the top of the block is reported on the same reading
+    # of Workday's wording ("A script block contains custom function declarations"), not from a deploy.
+    for name in top_level_values(page_script):
+        findings.append(Finding(
+            "error", "script-value", f"page script, {name}",
+            f"the script block declares '{name}' with a value that is not a function. The page fails on load with a Page "
+            f"Error and no line in the Debug Logs, and Validate does not report it. A script block holds function "
+            f"declarations only: write var {name} = function() {{ return ...; }}; and call {name}()."))
 
     # hidden-dependency: the url names a function, and only the function's body names the other endpoint.
     for endpoint in endpoints:
