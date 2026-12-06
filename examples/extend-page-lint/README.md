@@ -13,7 +13,7 @@ It only reads files. It does not call a tenant and it does not change anything.
 - `pmd_lint.py` is the script. Standard library only, Python 3.10 or later.
 - `samples/failing.pmd` and `samples/failing.amd` are one edit page that trips every rule an edit page can.
 - `samples/fixed.pmd` and `samples/fixed.amd` are the same page with each mistake corrected. The script reports nothing for it.
-- `samples/failing-view.pmd` and `samples/fixed-view.pmd` are a view page for the one rule that only applies to view pages. Both use `samples/fixed.amd`.
+- `samples/failingView.pmd` and `samples/fixedView.pmd` are a view page for the one rule that only applies to view pages. Both use `samples/fixed.amd`.
 - `sample-output.md` is the real output for all four.
 
 ## How to use it

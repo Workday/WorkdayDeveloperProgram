@@ -27,6 +27,7 @@
     },
     "body": {
       "type": "section",
+      "id": "recordsBody",
       "children": [
         {
           "type": "text",
@@ -46,7 +47,7 @@
           "id": "otherStatus",
           "label": "Same status elsewhere",
           "descriptor": "Open the report",
-          "url": "<% 'https://www.example.com/report?status=' + (empty queryParams.status ? 'active' : queryParams.status) %>"
+          "url": "<% 'https://www.example.com/report?status=' + statusShown.value %>"
         },
         {
           "type": "externalLink",

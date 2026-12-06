@@ -38,16 +38,16 @@ Exit code 1.
 
 Exit code 0.
 
-## `python pmd_lint.py samples/failing-view.pmd --amd samples/fixed.amd`
+## `python pmd_lint.py samples/failingView.pmd --amd samples/fixed.amd`
 
 ```
-error   view-widget-read    failing-view.pmd: section > otherStatus: 'url' reads widget 'statusShown'. This is a view page, and on a view page a widget cannot read another widget: the page fails to open with "Unknown Variable found: statusShown" although Validate reports nothing. Read what that widget reads instead: the endpoint data, queryParams or pageVariables.
+error   view-widget-read    failingView.pmd: recordsBody > otherStatus: 'url' reads widget 'statusShown'. This is a view page, and on a view page a widget cannot read another widget: the page fails to open with "Unknown Variable found: statusShown" although Validate reports nothing. Read what that widget reads instead: the endpoint data, queryParams or pageVariables.
 1 page(s), 1 finding(s), 1 error(s)
 ```
 
 Exit code 1.
 
-## `python pmd_lint.py samples/fixed-view.pmd --amd samples/fixed.amd`
+## `python pmd_lint.py samples/fixedView.pmd --amd samples/fixed.amd`
 
 ```
 1 page(s), 0 finding(s), 0 error(s)
