@@ -181,6 +181,28 @@
           ]
         },
         {
+          "type": "grid",
+          "id": "picks",
+          "label": "Pick up to two",
+          "rows": "<% [{'code':'A1'},{'code':'B2'},{'code':'C3'}] %>",
+          "rowVariableName": "pick",
+          "selectionEnabled": true,
+          "maxRowSelection": 2,
+          "onRowSelect": "<% receiptNote.setValue('picked ' + event + ' ' + picks.selectedRows[0].childrenMap.pickCode.childrenMap.pickCodeCell.value); %>",
+          "columns": [
+            {
+              "type": "column",
+              "columnId": "pickCode",
+              "label": "Code",
+              "cellTemplate": {
+                "type": "text",
+                "id": "pickCodeCell",
+                "value": "<% pick.code %>"
+              }
+            }
+          ]
+        },
+        {
           "type": "text",
           "id": "not",
           "label": "Note"

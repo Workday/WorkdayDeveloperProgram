@@ -44,6 +44,10 @@ Rules
                       "Unknown Function call: .invoke()" after any earlier call in it has already been sent
   deferred-data       a script calls invoke() on a deferred endpoint and then reads the endpoint's data property; there
                       is none ("Property Error found: data"), the response is the value invoke() returns
+  row-event           a grid's onRowSelect or onRowAdd script reads event; there is none in either ("Unknown Variable
+                      found: event"), and a failing onRowAdd also stops the row from being added
+  cell-path           a script reads childrenMap.<column>.childrenMap on a column whose cell is not a fieldSet; the
+                      script stops with "Property Error found: childrenMap". The cell's value is childrenMap.<column>.value
 """
 
 from __future__ import annotations
@@ -89,6 +93,9 @@ NO_CHANGE = ("image", "externalLink", "column")
 # Validate: invalid property on an inbound endpoint for each of these.
 BODY_GUESSES = ("body", "data", "payload", "requestBody", "bodyExpression", "parameters")
 SELF_VALUE = re.compile(r"(?<![\w.:$])self\.value(?!\w)")
+# Deployed: reading event in either of these stops the script with "Unknown Variable found: event".
+NO_EVENT_OBJECT = ("onRowSelect", "onRowAdd")
+CELL_OF_CELL = re.compile(r"\.childrenMap\.([A-Za-z_]\w*)\.childrenMap\b")
 
 
 @dataclass(frozen=True)
@@ -352,7 +359,10 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
         # was a text widget declared ABOVE it, passed Validate and the build; on the tenant the page showed "1 Error"
         # and Debug Logs had "Unknown Variable found: qp.value". The same page without that one property loaded. The
         # documentation has the rule in one line under the render attribute: "On view pages, a tag can't reference
-        # other tags". On a view page this rule replaces forward-reference, so a widget is reported once.
+        # other tags". A second view page the same day, a text whose value read qp.label, failed the same way with
+        # "Unknown Variable found: qp.label" (the page stops at the first such widget, so reads of visible and of a
+        # widget further down on that page were not reached). On a view page this rule replaces forward-reference, so
+        # a widget is reported once.
         if is_view:
             for key, value in node.items():
                 for script in scripts_in(value):
@@ -411,6 +421,19 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 "blocks the page's submit until a reload. The event itself runs. Workday's events reference gives "
                 "event.row (for example event.row.fileName) as the way to read the added file; that was not deployed here."))
 
+        # row-event: two deployed edit pages, 6 December 2026. Debug Logs: "Exception thrown while processing
+        # 'onRowSelect' event in tag of type 'grid' ... Unknown Variable found: event", and the same for 'onRowAdd', where
+        # the row was then not added. onRowRemove was not deployed with event in it, so it is not judged.
+        if node.get("type") == "grid":
+            for key in NO_EVENT_OBJECT:
+                if any("event" in names_in(script) - locals_of(script) for script in scripts_in(node.get(key))):
+                    after = ("the row is not added" if key == "onRowAdd" else "the tick stays but nothing else in the script happens")
+                    findings.append(Finding(
+                        "error", "row-event", f"{path} {key}",
+                        f"reads event. A grid's {key} has no event object, so the script stops with \"Unknown Variable "
+                        f"found: event\", the page shows a Page Error and {after}. Read the grid instead: "
+                        f"{'<grid>.rows[0] is the new row' if key == 'onRowAdd' else '<grid>.selectedRows holds the ticked rows'}."))
+
         if node.get("type") == "column" and node.get("sortableAndFilterable") is True:
             cell = node.get("cellTemplate") or {}
             if cell.get("type") in WRAPPERS:
@@ -463,8 +486,22 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                     "values, so the saved value will not appear. Use selectedValuesAndDescriptors with id and "
                     "descriptor, or fill values first."))
 
+    # cell-path: same day, same tenant. g.selectedRows[0].childrenMap.idCol.childrenMap.cId.value on a column whose cell
+    # is a plain text stopped with "Property Error found: childrenMap"; childrenMap.idCol.value returned the cell, and the
+    # two level path returned a hidden value when the cell was a fieldSet. Only a column this page declares is judged.
+    cell_types = {node["columnId"]: (node.get("cellTemplate") or {}).get("type")
+                  for _, node in widgets if node.get("type") == "column" and node.get("columnId")}
+    for column in sorted({m for script in all_scripts(page) for m in CELL_OF_CELL.findall(code_only(script))}):
+        if column in cell_types and cell_types[column] not in WRAPPERS:
+            findings.append(Finding(
+                "error", "cell-path", f"column {column}",
+                f"a script reads childrenMap.{column}.childrenMap, but the cell of '{column}' is a "
+                f"{cell_types[column] or 'widget'}, not a fieldSet. The script stops with \"Property Error found: "
+                f"childrenMap\". The cell itself is childrenMap.{column}, so its value is childrenMap.{column}.value; "
+                f"the second childrenMap exists only when the cellTemplate is a fieldSet."))
+
     if amd is not None:
-        provided = {p.get("key") for p in amd.get("dataProviders", []) if isinstance(p, dict)}
+        provided ={p.get("key") for p in amd.get("dataProviders", []) if isinstance(p, dict)}
         for endpoint in endpoints:
             base = endpoint.get("baseUrlType")
             if isinstance(base, str) and "<%" not in base and base not in provided:

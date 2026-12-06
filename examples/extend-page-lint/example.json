@@ -1,6 +1,6 @@
 {
   "title": "Extend Page Lint",
-  "description": "A Python script that reads Extend page files (.pmd) and reports twenty mistakes that build cleanly and then fail or do nothing in the tenant, such as an endpoint dependency hidden inside a script function or an onLoad script that touches a widget.",
+  "description": "A Python script that reads Extend page files (.pmd) and reports twenty-two mistakes that build cleanly and then fail or do nothing in the tenant, such as an endpoint dependency hidden inside a script function or an onLoad script that touches a widget.",
   "type": "Reference",
   "components": [
     "Presentation",
