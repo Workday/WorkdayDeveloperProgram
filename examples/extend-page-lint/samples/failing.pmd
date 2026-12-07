@@ -53,7 +53,15 @@
       "authType": "sso",
       "httpMethod": "DELETE",
       "deferred": true,
-      "url": "<% 'teamRosters/' + rid %>"
+      "url": "<% 'teamRosters/' + rid %>",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
     },
     {
       "name": "ne",
