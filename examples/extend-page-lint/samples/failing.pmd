@@ -48,6 +48,14 @@
       ]
     },
     {
+      "name": "removeRoster",
+      "baseUrlType": "workday-common",
+      "authType": "sso",
+      "httpMethod": "DELETE",
+      "deferred": true,
+      "url": "<% 'teamRosters/' + rid %>"
+    },
+    {
       "name": "ne",
       "baseUrlType": "workday-common",
       "url": "workers/me",
