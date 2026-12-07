@@ -54,8 +54,8 @@ Rules
                       refuses an offset until the first page of that query has been read, so a page opened straight at
                       a later offset shows an empty grid
   param-sum           a script adds a number to a query parameter; the parameter is text, so offset=2 plus 2 gives 22
-  inbound-delete      an inbound endpoint has httpMethod DELETE; invoke() on it stops the script with "Http method
-                      DELETE from inbound endpoint ... is not supported" and nothing is deleted
+  inbound-method      an inbound endpoint has httpMethod DELETE, PATCH or PUT; invoke() on it stops the script with
+                      "Http method DELETE from inbound endpoint ... is not supported" and nothing is sent
 """
 
 from __future__ import annotations
@@ -274,20 +274,22 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 "\"A failure occurred while processing your request\". Move the block to outboundData, beside "
                 "outboundEndPoints, to show the service's own message."))
 
-    # inbound-delete: one deployed edit page, 7 December 2026. A deferred endpoint with httpMethod DELETE on the app's
+    # inbound-method: two deployed edit pages, 7 December 2026. A deferred endpoint with httpMethod DELETE on the app's
     # own business object, invoked from a pageActionButton and from a fileUploader's onFileRemove: the script stopped
     # at the invoke, the page showed "1 Error", the row was still there, and App Logs said "UnsupportedOperationException:
-    # Http method DELETE from inbound endpoint delOne is not supported". Deferred POST endpoints on the same page
-    # worked. The build passed. A DELETE endpoint that is not deferred was not deployed; it is reported on the wording
-    # of that message, which names the method and not invoke(). PATCH and PUT were not deployed and are not reported.
+    # Http method DELETE from inbound endpoint delOne is not supported". The second page did the same with PATCH and
+    # with PUT from buttons and got the same line with those methods; no such call reached the gateway log. Deferred
+    # POST endpoints worked, and the build passed every time. An endpoint that is not deferred was not deployed with
+    # these methods; it is reported on the wording of the message, which names the method and not invoke().
     for endpoint in page.get("endPoints", []):
-        if isinstance(endpoint, dict) and str(endpoint.get("httpMethod", "")).upper() == "DELETE":
+        method = str(endpoint.get("httpMethod", "")).upper() if isinstance(endpoint, dict) else ""
+        if method in ("DELETE", "PATCH", "PUT"):
             findings.append(Finding(
-                "error", "inbound-delete", f"endpoint {endpoint.get('name')}",
-                "is an inbound endpoint with httpMethod DELETE. The build accepts it, and invoke() on it then stops the "
-                f"script with \"Http method DELETE from inbound endpoint {endpoint.get('name')} is not supported\"; nothing "
-                "is deleted. Send the delete as an outbound endpoint, which runs when the page is submitted, or invoke a "
-                "deferred POST to an orchestration that does the delete."))
+                "error", "inbound-method", f"endpoint {endpoint.get('name')}",
+                f"is an inbound endpoint with httpMethod {method}. The build accepts it, and invoke() on it then stops the "
+                f"script with \"Http method {method} from inbound endpoint {endpoint.get('name')} is not supported\"; nothing "
+                "is sent. An inbound endpoint sends GET or POST. Send this call as an outbound endpoint, which runs when "
+                "the page is submitted, or invoke a deferred POST to an orchestration that makes the call."))
 
     # endpoint-body: Validate on a deferred inbound POST carrying each guess. onSend and values were accepted; onSend
     # is the documented one (Reference: PMD Scripting Events), values on an inbound POST is not documented or measured.
