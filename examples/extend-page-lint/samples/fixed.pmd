@@ -34,6 +34,20 @@
       ]
     },
     {
+      "name": "getPageRows",
+      "baseUrlType": "workday-wql",
+      "authType": "sso",
+      "url": "<% 'data?limit=10&offset=0' + '&query=' + string:urlEncode('SELECT worker FROM allWorkers ORDER BY worker') %>",
+      "failOnStatusCodes": [
+        {
+          "code": 400
+        },
+        {
+          "code": 403
+        }
+      ]
+    },
+    {
       "name": "getNewEmployee",
       "baseUrlType": "workday-common",
       "url": "workers/me",

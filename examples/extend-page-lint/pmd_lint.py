@@ -50,6 +50,10 @@ Rules
                       script stops with "Property Error found: childrenMap". The cell's value is childrenMap.<column>.value
   script-value        the page's script block declares a variable that is not a function; the page then fails on load
                       with a Page Error and no Debug Log line, although Validate and the deploy both pass
+  offset-from-address a query endpoint that runs on load takes its offset from the page address; Workday's query service
+                      refuses an offset until the first page of that query has been read, so a page opened straight at
+                      a later offset shows an empty grid
+  param-sum           a script adds a number to a query parameter; the parameter is text, so offset=2 plus 2 gives 22
 """
 
 from __future__ import annotations
@@ -99,6 +103,10 @@ SELF_VALUE = re.compile(r"(?<![\w.:$])self\.value(?!\w)")
 NO_EVENT_OBJECT = ("onRowSelect", "onRowAdd")
 CELL_OF_CELL = re.compile(r"\.childrenMap\.([A-Za-z_]\w*)\.childrenMap\b")
 DECLARED = re.compile(r"(?<![\w.$])(?:var|let|const)\s+([A-Za-z_]\w*)\s*=\s*(function\b)?")
+# What follows a quoted text ending in "offset=", up to the next quoted text: the expression that supplies the offset.
+OFFSET_VALUE = re.compile(r"offset=['\"]\s*\+([^'\"]*)")
+ADDRESS_VALUE = re.compile(r"(?<![\w.$])queryParams\.([A-Za-z_]\w*)")
+PARAM_SUM = re.compile(r"(?<![\w.$])queryParams\.([A-Za-z_]\w*)\s*\+\s*\d|(?<![\w.])\d+\s*\+\s*queryParams\.([A-Za-z_]\w*)")
 
 
 @dataclass(frozen=True)
@@ -306,6 +314,40 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 "deferred endpoint; the script stops with \"Property Error found: data\". The response is what "
                 "invoke() returns: "
                 f"var result = {name}.invoke(); then result.data."))
+
+    # offset-from-address and param-sum: one deployed edit page, 7 December 2026, and the same query through the API.
+    # The load endpoint's url was 'data?limit=2&offset=' + (empty queryParams.offset ? '0' : queryParams.offset) + ...
+    # Opened first with offset=2 in the address the page loaded and the grid said "No Data"; the API gave the reason,
+    # 500 S24 "Requests with offsets need to be run after an initial request without an offset". Opened with offset=0
+    # and then again with offset=2, rows 3 and 4 were there. A deferred endpoint with the same query text, invoked from
+    # a button with a growing offset after the page had loaded the first page, paged without trouble, so a deferred
+    # endpoint is not reported. Only a query endpoint was measured, so only a query endpoint is reported.
+    for endpoint in page.get("endPoints", []):
+        if not isinstance(endpoint, dict) or endpoint.get("deferred") in (True, "true"):
+            continue
+        if "wql" not in str(endpoint.get("baseUrlType", "")).lower():
+            continue
+        for script in scripts_in(endpoint.get("url")):
+            taken = [name for part in OFFSET_VALUE.findall(script) for name in ADDRESS_VALUE.findall(part)]
+            if taken:
+                findings.append(Finding(
+                    "warning", "offset-from-address", f"endpoint {endpoint.get('name')}",
+                    f"runs on load and takes its offset from the page address (queryParams.{taken[0]}). Workday's query "
+                    "service refuses an offset for a query until the first page of that same query has been read (500, "
+                    "S24, \"Requests with offsets need to be run after an initial request without an offset\"), so a "
+                    "page opened straight at a later offset shows an empty grid, or fails without bestEffort. Read the "
+                    "first page on load, and fetch later pages from a button with a deferred endpoint that has the "
+                    "same query text."))
+                break
+
+    # In the same deploy a button logged queryParams.offset + 2 with offset=2 in the address: the log said 22.
+    summed = sorted({a or b for code in map(code_only, all_scripts(page)) for a, b in PARAM_SUM.findall(code)})
+    for name in summed:
+        findings.append(Finding(
+            "warning", "param-sum", f"query parameter {name}",
+            f"a script adds a number to queryParams.{name}. A query parameter is text, so the number is joined on the "
+            f"end: with {name}=2 in the address, queryParams.{name} + 2 gave 22. Keep the running number in a number "
+            "widget and add to that."))
     for path, node in widgets:
         widget_id = node.get("id")
         if widget_id in BUILT_IN_IDS:
