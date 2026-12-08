@@ -267,7 +267,7 @@
           "type": "textArea",
           "id": "noteText",
           "label": "Note",
-          "onBlur": "<% receiptNote.setValue('note edited'); %>"
+          "onBlur": "<% receiptNote.setValue('Note edited'.toLowerCase()); %>"
         },
         {
           "type": "richText",

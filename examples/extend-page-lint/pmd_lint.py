@@ -1,6 +1,6 @@
 """Check Workday Extend page files (.pmd) for mistakes that build cleanly and then fail, or quietly do nothing, in the tenant.
 
-    python pmd_lint.py page.pmd [more.pmd ...] [--amd app.amd]
+    python pmd_lint.py page.pmd [more.pmd ...] [module.script ...] [--amd app.amd]
 
 Every rule here was reproduced on a development tenant first: the page was deployed, the failure was seen, and the
 message in App Builder > App Logs > Debug Logs was read. The rules are deliberately few. A finding says what will
@@ -56,6 +56,11 @@ Rules
   param-sum           a script adds a number to a query parameter; the parameter is text, so offset=2 plus 2 gives 22
   inbound-method      an inbound endpoint has httpMethod DELETE, PATCH or PUT; invoke() on it stops the script with
                       "Http method DELETE from inbound endpoint ... is not supported" and nothing is sent
+  unknown-method      a script calls a method the script language does not have (toLowerCase, toUpperCase,
+                      includes, charAt, substr, slice) or reads .length as a property; the build passes and the
+                      script stops with "Unknown Function call" or "Property Error found: length". The one rule
+                      that also reads script modules (.script), where the log names the call into the module
+                      and not the call that is unknown
 """
 
 from __future__ import annotations
@@ -109,6 +114,23 @@ DECLARED = re.compile(r"(?<![\w.$])(?:var|let|const)\s+([A-Za-z_]\w*)\s*=\s*(fun
 OFFSET_VALUE = re.compile(r"offset=['\"]\s*\+([^'\"]*)")
 ADDRESS_VALUE = re.compile(r"(?<![\w.$])queryParams\.([A-Za-z_]\w*)")
 PARAM_SUM = re.compile(r"(?<![\w.$])queryParams\.([A-Za-z_]\w*)\s*\+\s*\d|(?<![\w.])\d+\s*\+\s*queryParams\.([A-Za-z_]\w*)")
+
+
+# Bench X1 and X2, 8 December 2026: each call alone on a pageActionButton. Every name on the left stopped the script
+# with "Unknown Function call: .<name>(...)"; what is on the right ran on the same page. The build accepted all of them.
+UNKNOWN_METHODS = {
+    "toLowerCase": "lowerCase() returned the lower case text",
+    "toLower": "lowerCase() returned the lower case text",
+    "toUpperCase": "upperCase() returned the upper case text",
+    "toUpper": "upperCase() returned the upper case text",
+    "includes": "contains() answered true on a text and on a list",
+    "charAt": "substringBefore() and substringAfter() ran, and substring(-2) returned the last two characters",
+    "substr": "substringBefore() and substringAfter() ran, and substring(-2) returned the last two characters",
+    "slice": "substringBefore() and substringAfter() ran, and substring(-2) returned the last two characters",
+}
+UNKNOWN_CALL = re.compile(r"\.(" + "|".join(sorted(UNKNOWN_METHODS, key=len, reverse=True)) + r")\s*\(")
+# 'abc'.length and ['a', 'b'].length both stopped with "Property Error found: length"; length() and size() ran.
+LENGTH_PROPERTY = re.compile(r"\.length\b(?!\s*[(=\w])")
 
 
 @dataclass(frozen=True)
@@ -193,6 +215,30 @@ def top_level_values(script: str) -> list[str]:
         depth_at.append(depth)
         depth += {"{": 1, "}": -1}.get(char, 0)
     return [m.group(1) for m in DECLARED.finditer(code) if depth_at[m.start()] == 0 and not m.group(2)]
+
+
+def method_findings(scripts: list[str], in_module: bool = False) -> list[Finding]:
+    """unknown-method, for page scripts and for a script module. One finding per name, in the order first written."""
+    code = " ".join(code_only(script) for script in scripts)
+    module = (" A page that calls this module gets the error on its own call into the module, and the log does not "
+              "name this one." if in_module else "")
+    findings: list[Finding] = []
+    for name in dict.fromkeys(UNKNOWN_CALL.findall(code)):
+        findings.append(Finding(
+            "error", "unknown-method", f"method {name}",
+            f"a script calls .{name}(), which the script language does not have. The build passes and the script "
+            f"stops with \"Unknown Function call: .{name}(...)\". On the test page {UNKNOWN_METHODS[name]}.{module}"))
+    if LENGTH_PROPERTY.search(code):
+        findings.append(Finding(
+            "error", "unknown-method", "property length",
+            "a script reads .length as a property. On a text and on a list that stopped the script with \"Property "
+            f"Error found: length\". length() ran on a text and size() ran on both.{module}"))
+    return findings
+
+
+def lint_module(source: str) -> list[Finding]:
+    """A script module (.script) is plain script with no markers. Only unknown-method is judged in it."""
+    return method_findings([source], in_module=True)
 
 
 def walk(node: Any, path: str, out: list[tuple[str, dict]], row_names: set[str]) -> None:
@@ -586,6 +632,8 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 f"childrenMap\". The cell itself is childrenMap.{column}, so its value is childrenMap.{column}.value; "
                 f"the second childrenMap exists only when the cellTemplate is a fieldSet."))
 
+    findings.extend(method_findings(all_scripts(page)))
+
     if amd is not None:
         provided ={p.get("key") for p in amd.get("dataProviders", []) if isinstance(p, dict)}
         for endpoint in endpoints:
@@ -609,7 +657,10 @@ def main(argv: list[str]) -> int:
         return 2
     errors = total = 0
     for name in argv:
-        findings = lint(read(name), amd)
+        if name.endswith(".script"):
+            findings = lint_module(Path(name).read_text(encoding="utf-8"))
+        else:
+            findings = lint(read(name), amd)
         for finding in findings:
             print(finding.line(Path(name).name))
         total += len(findings)

@@ -30,9 +30,10 @@ warning click-script        failing.pmd: pageBody > addNoteLink: is a richText w
 warning button-script       failing.pmd: pageBody > refresh: has onClick, which the build reports as an invalid property on a button. Use a widget with onChange for a script, or point the button at a task.
 error   button-script       failing.pmd: pageBody > refresh: has no taskReference or workdayTaskReference. The build stops with "You must specify either a taskReference or workdayTaskReference attribute for the button".
 error   cell-path           failing.pmd: column pickCode: a script reads childrenMap.pickCode.childrenMap, but the cell of 'pickCode' is a text, not a fieldSet. The script stops with "Property Error found: childrenMap". The cell itself is childrenMap.pickCode, so its value is childrenMap.pickCode.value; the second childrenMap exists only when the cellTemplate is a fieldSet.
+error   unknown-method      failing.pmd: method toLowerCase: a script calls .toLowerCase(), which the script language does not have. The build passes and the script stops with "Unknown Function call: .toLowerCase(...)". On the test page lowerCase() returned the lower case text.
 error   unknown-provider    failing.pmd: endpoint getManagers: baseUrlType 'workday-wql' is not a key in the AMD dataProviders (workday-common). The build stops until it is added.
 error   unknown-provider    failing.pmd: endpoint getPageRows: baseUrlType 'workday-wql' is not a key in the AMD dataProviders (workday-common). The build stops until it is added.
-1 page(s), 27 finding(s), 16 error(s)
+1 page(s), 28 finding(s), 17 error(s)
 ```
 
 Exit code 1.

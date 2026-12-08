@@ -249,7 +249,7 @@
           "type": "textArea",
           "id": "noteText",
           "label": "Note",
-          "onChange": "<% receiptNote.setValue('note edited'); %>"
+          "onChange": "<% receiptNote.setValue('Note edited'.lowerCase()); %>"
         },
         {
           "type": "pageActionButton",
