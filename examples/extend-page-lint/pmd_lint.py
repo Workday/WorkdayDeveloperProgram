@@ -56,6 +56,12 @@ Rules
   param-sum           a script adds a number to a query parameter; the parameter is text, so offset=2 plus 2 gives 22
   inbound-method      an inbound endpoint has httpMethod DELETE, PATCH or PUT; invoke() on it stops the script with
                       "Http method DELETE from inbound endpoint ... is not supported" and nothing is sent
+  batch-uri           a batch subrequest's relativeUri starts with a slash or with apps/. The first refuses the whole
+                      batch, the second fails the subrequest with "No 'service' or invalid 'service' found in URL".
+                      Measured against the batch API with an API client, not from a deployed page
+  row-scope           an outbound endpoint reads a grid's rowVariableName or indexVariableName; both exist only
+                      while the grid draws its rows, so Submit fails with "Unknown Variable found". Read the cell
+                      instead: grid.getRows()[n].childrenMap.<columnId>.value
   unknown-method      a script calls a method the script language does not have (toLowerCase, toUpperCase,
                       includes, charAt, substr, slice) or reads .length as a property; the build passes and the
                       script stops with "Unknown Function call" or "Property Error found: length". The one rule
@@ -142,6 +148,10 @@ class Finding:
 
     def line(self, page: str) -> str:
         return f"{self.severity:7} {self.rule:19} {page}: {self.where}: {self.message}"
+
+
+# The opening of a relativeUri value in a script: 'relativeUri': '/...' or "relativeUri": "apps/..." (any letter case).
+_RELATIVE_URI = re.compile(r"""['"]relativeUri['"]\s*:\s*(['"])(/|apps/)""", re.IGNORECASE)
 
 
 def listed(names: list[str]) -> str:
@@ -248,8 +258,9 @@ def walk(node: Any, path: str, out: list[tuple[str, dict]], row_names: set[str])
             label = node.get("id") or node.get("columnId") or node["type"]
             path = f"{path} > {label}" if path else str(label)
             out.append((path, node))
-            if node.get("rowVariableName"):
-                row_names.add(node["rowVariableName"])
+            for key in ("rowVariableName", "indexVariableName"):
+                if node.get(key):
+                    row_names.add(node[key])
         for value in node.values():
             walk(value, path, out, row_names)
     elif isinstance(node, list):
@@ -320,6 +331,23 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 "\"A failure occurred while processing your request\". Move the block to outboundData, beside "
                 "outboundEndPoints, to show the service's own message."))
 
+    # row-scope: Bench Y1 and Y2, 8 December 2026 (forum topic 51282). A grid with rowVariableName r and
+    # indexVariableName idx showed idx in a cell (0, 1, 2). An outbound onSend that read idx stopped Submit with
+    # "Exception thrown while processing 'onSend' event of endpoint with name 'direct' ... Unknown Variable found: idx",
+    # and one that read r.employeeID with "Unknown Variable found: r.employeeID". Validate and the build passed both.
+    # g.rows[2].childrenMap.ordCol.value and g.getRows()[2].childrenMap.ordCol.value each saved 2.
+    for endpoint in outbound:
+        for script in all_scripts(endpoint):
+            loose = sorted((names_in(script) & row_names) - locals_of(script) - set(by_id) - endpoint_names)
+            if loose:
+                findings.append(Finding(
+                    "error", "row-scope", f"outbound endpoint {endpoint.get('name')}",
+                    f"reads {', '.join(loose)}, a grid's row or index variable. Those exist only while the grid draws "
+                    f"its rows; at Submit the script stops with \"Unknown Variable found: {loose[0]}\", although "
+                    "Validate and the build pass. Keep the value in a cell and read the cell here: "
+                    "grid.getRows()[n].childrenMap.<columnId>.value."))
+                break
+
     # inbound-method: two deployed edit pages, 7 December 2026. A deferred endpoint with httpMethod DELETE on the app's
     # own business object, invoked from a pageActionButton and from a fileUploader's onFileRemove: the script stopped
     # at the invoke, the page showed "1 Error", the row was still there, and App Logs said "UnsupportedOperationException:
@@ -336,6 +364,27 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 f"script with \"Http method {method} from inbound endpoint {endpoint.get('name')} is not supported\"; nothing "
                 "is sent. An inbound endpoint sends GET or POST. Send this call as an outbound endpoint, which runs when "
                 "the page is submitted, or invoke a deferred POST to an orchestration that makes the call."))
+
+    # batch-uri: the tenant's batch API called with an API client, 10 December 2026, GET subrequests only. relativeUri
+    # "staffing/v7/workers?limit=1" answered 200; "<appId>/v1/<collection>" reached the app's service; the same with
+    # "apps/" in front came back as a 400 on the subrequest, code S25, "No 'service' or invalid 'service' found in URL.
+    # Expecting: /{service}", while the batch itself answered 200; any relativeUri with a leading slash had the whole
+    # batch refused, 400 S25 "Invalid 'relativeUri' attribute (URI format might be incorrect) at: '/'". Not deployed
+    # on a page: the rule reads the text a page would send.
+    for endpoint in endpoints:
+        if "batch" not in str(endpoint.get("baseUrlType", "")).lower():
+            continue
+        starts = {m.group(2) for script in all_scripts(endpoint) for m in _RELATIVE_URI.finditer(script)}
+        for start in sorted(starts):
+            if start == "/":
+                said = ("starts with a slash. The batch API refuses the whole batch with \"Invalid 'relativeUri' attribute "
+                        "(URI format might be incorrect) at: '/'\", so no subrequest runs. Start with the service name.")
+            else:
+                said = ("starts with apps/. The batch call answers 200 and the subrequest inside it fails with \"No "
+                        "'service' or invalid 'service' found in URL\". The first part of relativeUri is the service "
+                        "itself; for the app's own business objects that is the app's reference ID, without apps/. "
+                        "Read each subrequest's status in the answer: the outer call does not fail.")
+            findings.append(Finding("error", "batch-uri", f"endpoint {endpoint.get('name')}", f"builds a relativeUri that {said}"))
 
     # endpoint-body: Validate on a deferred inbound POST carrying each guess. onSend and values were accepted; onSend
     # is the documented one (Reference: PMD Scripting Events), values on an inbound POST is not documented or measured.
