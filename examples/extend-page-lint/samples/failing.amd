@@ -1,0 +1,9 @@
+{
+  "applicationId": "sampleApp_abc123",
+  "dataProviders": [
+    {
+      "key": "workday-common",
+      "value": "<% apiGatewayEndpoint + '/common/v1/' %>"
+    }
+  ]
+}
