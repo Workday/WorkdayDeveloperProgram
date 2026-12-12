@@ -221,6 +221,8 @@ Fix: add a `## Before you deploy` section to the README that names the id and sa
 
 **ADVICE.** A widget whose `value` is a period or date literal, such as `2026-Q1`, `FY2026`, or `2026-03`, is correct for exactly one cycle. After that someone has to edit and redeploy, and an example that is quietly out of date teaches the wrong habit.
 
+Four digits on their own, such as `2026`, count as a year. The exception is a `currency` or `number` widget, where the value is an amount and is left alone.
+
 Fix, in order of preference:
 
 1. Derive it. A few lines in the `script` section can turn `date:today` into a quarter or fiscal-year label.
@@ -1639,7 +1641,7 @@ These rules come from the hub, not Arcane. They are about the folder as somethin
 
 ### HubFolderKebabCaseRule
 
-**ACTION.** Example folders are kebab-case: `expense-approvals`, not `Expense_Approvals` or `ExpenseApprovals`. The folder name becomes the URL slug in the gallery and the id in the README index, and the scaffolder enforces the same rule. The finding tells you the name to use.
+**ACTION.** Example folders are kebab-case: `expense-approvals`, not `Expense_Approvals` or `ExpenseApprovals`. The folder name becomes the URL slug in the gallery and the id in the README index, and the scaffolder enforces the same rule. The finding tells you the name to use. Folders in `catalog/` are exempt: they keep the names they were published under.
 
 ### HubExampleJsonRule
 

@@ -15,3 +15,5 @@ jobs:
           node-version: 20
       - name: Validate example metadata and README index
         run: node scripts/validate-examples.mjs --check
+      - name: Test the validate and audit scripts
+        run: node --test scripts/validate-examples.test.mjs scripts/audit/hub-rules.test.mjs
