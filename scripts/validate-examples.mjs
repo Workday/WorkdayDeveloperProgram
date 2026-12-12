@@ -169,10 +169,12 @@ function asList(value) {
   return [];
 }
 
-function rowsFor(entries, markers) {
+// The expected table cells for a section. A "|" in a description is escaped
+// so it stays inside its cell.
+export function rowsFor(entries, markers) {
   return entries
     .filter((entry) => entry.sectionMarkers === markers)
-    .map((entry) => [`[\`${entry.id}\`](${entry.path})`, entry.description, entry.type]);
+    .map((entry) => [`[\`${entry.id}\`](${entry.path})`, entry.description.replace(/\|/g, "\\|"), entry.type]);
 }
 
 function markerPositions(text, markers) {
@@ -187,13 +189,15 @@ function markerPositions(text, markers) {
   return [startAt + start.length, endAt];
 }
 
-function tableRows(text, markers) {
+// The table cells currently in the README for a section. Cells are split on
+// unescaped pipes only, so they compare equal to rowsFor().
+export function tableRows(text, markers) {
   const [startAt, endAt] = markerPositions(text, markers);
   const rows = [];
   for (const line of text.slice(startAt, endAt).split("\n")) {
     const trimmed = line.trim();
     if (!trimmed.startsWith("|")) continue;
-    const cells = trimmed.split("|").slice(1, -1).map((cell) => cell.trim());
+    const cells = trimmed.split(/(?<!\\)\|/).slice(1, -1).map((cell) => cell.trim());
     if (cells.length === 0 || cells[0] === "Example") continue;
     if (/^:?-+:?$/.test(cells[0])) continue;
     rows.push(cells);
@@ -201,7 +205,7 @@ function tableRows(text, markers) {
   return rows;
 }
 
-function withFreshTable(text, entries, markers) {
+export function withFreshTable(text, entries, markers) {
   const [startAt, endAt] = markerPositions(text, markers);
   const rows = rowsFor(entries, markers).map((cells) => `| ${cells.join(" | ")} |`);
   const table = ["| Example | Description | Type |", "| --- | --- | --- |", ...rows].join("\n");

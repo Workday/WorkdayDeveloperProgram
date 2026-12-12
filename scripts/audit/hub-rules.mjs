@@ -26,7 +26,7 @@ const KEBAB = /^[a-z0-9][a-z0-9-]*$/; // same rule as scripts/new-example.mjs
 const REQUIRED_SECTIONS = [
   { key: "what it is", label: "What it is", severity: "ACTION" },
   { key: "what's inside", label: "What's inside", severity: "ACTION", alt: /what.?s inside|what is inside|contents/ },
-  { key: "how to use it", label: "How to use it", severity: "ACTION", alt: /how to use|usage|getting started|setup|how to run|deploy/ },
+  { key: "how to use it", label: "How to use it", severity: "ACTION", alt: /how to use|usage|getting started|setup|how to run|(?<!before you )(?<!before )deploy/ },
   { key: "before you deploy", label: "Before you deploy", severity: "ADVICE", alt: /before you deploy|before deploying|what to change|what you need to change|customi[sz]e for your tenant/ }
 ];
 const TEMPLATE_STRINGS = [
@@ -36,7 +36,10 @@ const TEMPLATE_STRINGS = [
   "The concrete steps to put this example to work, whatever that means",
   "One or two sentences about what this example shows."
 ];
-const PERIOD_LITERAL = /^(?:\d{4}-(?:Q[1-4]|H[12]|\d{2})(?:-\d{2})?|FY\d{2,4}|\d{4})$/;
+const PERIOD_LITERAL = /^(?:\d{4}-(?:Q[1-4]|H[12]|\d{2})(?:-\d{2})?|FY\d{2,4})$/;
+// Four digits alone are a year, unless the widget says they are a number.
+const BARE_YEAR = /^\d{4}$/;
+const NUMERIC_WIDGETS = new Set(["currency", "number"]);
 const APP_REF_ID = /^[A-Za-z0-9]+_[a-z]{6}$/;
 
 // dir: { path, section, name }
@@ -63,13 +66,20 @@ function context(dir) {
   return { ...dir, abs, readme, headings, files, hasBeforeDeploy };
 }
 
-function folderKebabCase(ctx) {
-  if (KEBAB.test(ctx.name)) return [];
-  const suggested = ctx.name
+// "AWSBadgeGenerator" -> "aws-badge-generator", "Promotion_Nomination" -> "promotion-nomination".
+export function suggestKebabName(name) {
+  return name
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2") // a run of capitals ends where the next word starts
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
     .replace(/[^a-zA-Z0-9]+/g, "-")
     .toLowerCase()
     .replace(/^-+|-+$/g, "");
+}
+
+function folderKebabCase(ctx) {
+  // catalog/ folders keep the names they were published under.
+  if (ctx.section === "catalog" || KEBAB.test(ctx.name)) return [];
+  const suggested = suggestKebabName(ctx.name);
   return [finding("HubFolderKebabCaseRule", ctx.path, 0, `Folder name "${ctx.name}" is not kebab-case (lowercase letters, digits, and hyphens). Rename it to "${suggested}".`, { suggested_replacement: suggested, target_text: ctx.name, replacement_context: "rename" })];
 }
 
@@ -114,10 +124,15 @@ function looksLikeMeta(f) {
   }
 }
 
+// The required sections that none of the README headings satisfy.
+export function missingReadmeSections(headings) {
+  const lower = headings.map((h) => h.toLowerCase());
+  return REQUIRED_SECTIONS.filter((s) => !lower.some((h) => h.includes(s.key) || (s.alt && s.alt.test(h))));
+}
+
 function readmeSections(ctx) {
   if (ctx.readme == null) return []; // reported by exampleJson
-  const lower = ctx.headings.map((h) => h.toLowerCase());
-  const missing = REQUIRED_SECTIONS.filter((s) => !lower.some((h) => h.includes(s.key) || (s.alt && s.alt.test(h))));
+  const missing = missingReadmeSections(ctx.headings);
   if (missing.length === 0) return [];
   const rawHtml = ctx.headings.length === 0 && /<h[1-3][\s>]/i.test(ctx.readme);
   const out = [];
@@ -167,12 +182,10 @@ function hardcodedPeriodLiteral(ctx) {
   const out = [];
   for (const f of ctx.files.filter((p) => /\.(pmd|pod)$/i.test(p))) {
     const text = read(f);
-    for (const m of text.matchAll(/"value"\s*:\s*"([^"<]{4,12})"/g)) {
-      const literal = m[1];
-      if (!PERIOD_LITERAL.test(literal)) continue;
+    for (const { literal, index } of periodLiterals(text)) {
       const mentioned = ctx.hasBeforeDeploy && ctx.readme.includes(literal);
       if (mentioned) continue;
-      const line = lineAt(text, m.index);
+      const line = lineAt(text, index);
       out.push({
         ...finding("HubHardcodedPeriodLiteralRule", f, line, `"${literal}" is a hardcoded period or date. Every cycle someone has to edit and redeploy the app. Compute it from today's date (for example \`<% date:today %>\` and a small script), read it from an app attribute, or document it under "## Before you deploy" so readers know to change it.`),
         severity: "ADVICE"
@@ -180,6 +193,66 @@ function hardcodedPeriodLiteral(ctx) {
     }
   }
   return out;
+}
+
+// The hardcoded period and date literals in a page file, as { literal, index }.
+// A full date or period always counts. Four digits alone count as a year,
+// except in a currency or number widget, where they are an amount.
+export function periodLiterals(text) {
+  const out = [];
+  let objects = null;
+  for (const m of text.matchAll(/"value"\s*:\s*"([^"<]{4,12})"/g)) {
+    const literal = m[1];
+    if (!PERIOD_LITERAL.test(literal)) {
+      if (!BARE_YEAR.test(literal)) continue;
+      objects ??= scanObjects(text);
+      if (NUMERIC_WIDGETS.has(enclosingType(objects, m.index))) continue;
+    }
+    out.push({ literal, index: m.index });
+  }
+  return out;
+}
+
+// Every { ... } in the text as { start, end, type }, where type is the
+// object's own "type" value. String contents are skipped, so braces inside
+// scripts and labels do not count.
+function scanObjects(text) {
+  const objects = [];
+  const stack = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "{") {
+      const obj = { start: i, end: text.length, type: null, key: null };
+      objects.push(obj);
+      stack.push(obj);
+    } else if (c === "}") {
+      const obj = stack.pop();
+      if (obj) obj.end = i;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      const str = text.slice(i + 1, j);
+      i = j;
+      const top = stack[stack.length - 1];
+      if (!top) continue;
+      if (/^\s*:/.test(text.slice(j + 1, j + 20))) {
+        top.key = str;
+      } else {
+        if (top.key === "type" && top.type == null) top.type = str;
+        top.key = null;
+      }
+    }
+  }
+  return objects;
+}
+
+// The "type" of the innermost object that contains idx, or null.
+function enclosingType(objects, idx) {
+  let best = null;
+  for (const o of objects) {
+    if (o.start < idx && idx < o.end && (!best || o.start > best.start)) best = o;
+  }
+  return best ? best.type : null;
 }
 
 function appReferenceId(ctx) {
