@@ -103,6 +103,7 @@
         "httpMethod": "GET",
         "authType": "sso",
         "url": "workers?limit=1&search=manager",
+        "exclude": "<% row.model == 'Zeta' %>",
         "failOnStatusCodes": [
           {
             "code": 400
@@ -115,6 +116,22 @@
           "errorSummary": "<% error %>",
           "errors": "<% list:mapAttribute(errors, 'error') %>"
         }
+      },
+      {
+        "name": "readRows",
+        "baseUrlType": "workday-batch",
+        "httpMethod": "POST",
+        "authType": "sso",
+        "url": "",
+        "failOnStatusCodes": [
+          {
+            "code": 400
+          },
+          {
+            "code": 403
+          }
+        ],
+        "onSend": "<% let data = []; getPageRows.data.forEach(item => { data.add({'name': 'n' + item.id, 'method': 'GET', 'relativeUri': 'apps/sampleApp_abc123/v1/rows/' + item.id, 'continueOnFailure': true}) }); {'batch': data}; %>"
       }
     ]
   },

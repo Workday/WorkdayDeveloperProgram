@@ -87,6 +87,7 @@
         "httpMethod": "GET",
         "authType": "sso",
         "url": "workers",
+        "exclude": "<% models.getRows().size() == 0 %>",
         "failOnStatusCodes": [
           {
             "code": 400
@@ -105,6 +106,22 @@
             "value": "manager"
           }
         ]
+      },
+      {
+        "name": "readRows",
+        "baseUrlType": "workday-batch",
+        "httpMethod": "POST",
+        "authType": "sso",
+        "url": "",
+        "failOnStatusCodes": [
+          {
+            "code": 400
+          },
+          {
+            "code": 403
+          }
+        ],
+        "onSend": "<% let data = []; getPageRows.data.forEach(item => { data.add({'name': 'n' + item.id, 'method': 'GET', 'relativeUri': 'sampleApp_abc123/v1/rows/' + item.id, 'continueOnFailure': true}) }); {'batch': data}; %>"
       }
     ],
     "responseErrorDetail": {

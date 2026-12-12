@@ -4,6 +4,10 @@
     {
       "key": "workday-common",
       "value": "<% apiGatewayEndpoint + '/common/v1/' %>"
+    },
+    {
+      "key": "workday-batch",
+      "value": "<% apiGatewayEndpoint + '/batch/v1/' %>"
     }
   ]
 }
