@@ -1,0 +1,17 @@
+{
+  "title": "Web Service Security Finder",
+  "description": "A Python script that asks your own tenant, through WQL, which domain security policy or business process initiating action secures each SOAP operation you name, whether that policy is active, and which security groups hold Get or Put on it today.",
+  "type": "Reference",
+  "components": [
+    "WQL",
+    "3rd-Party Technology"
+  ],
+  "products": [
+    "Workday SOAP API"
+  ],
+  "authors": [
+    "Daksh-Aneja-Projects"
+  ],
+  "tutorial": "",
+  "source": "community"
+}
