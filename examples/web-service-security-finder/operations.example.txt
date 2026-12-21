@@ -1,0 +1,13 @@
+# One operation on each line, as the WSDL writes it. Lines that start with # are ignored.
+Get_Workers
+Get_Organizations
+Get_Positions
+Get_Job_Profiles
+Change_Job
+Hire_Employee
+Terminate_Employee
+Request_Compensation_Change
+Request_One-Time_Payment
+Put_Time_Clock_Events
+Put_Reported_Time_Blocks_for_Worker
+Assign_Roles
