@@ -1,0 +1,12 @@
+{
+  "name": "supplier-remittance-review",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.24.0 <25 || >=26.15.1 <27" },
+  "scripts": {
+    "setup": "primitive-first-worker --init --from ./review.mjs#review",
+    "work": "node first-job/worker.mjs work-checked batch-1 --input-file statement.json",
+    "test": "node --test review.test.mjs"
+  },
+  "dependencies": { "@primitivesystemsdev/first-worker": "0.85.0" }
+}
