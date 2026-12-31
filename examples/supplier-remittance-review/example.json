@@ -1,0 +1,8 @@
+{
+  "title": "Supplier remittance review",
+  "description": "Check a synthetic RaaS snapshot for unique, ambiguous or missing combinations of supplier invoices in a local worker. Reopen the saved comparison for human review.",
+  "type": "Reference",
+  "components": ["3rd-Party Technology"],
+  "products": ["Workday RaaS", "Workday Financials"],
+  "source": "community"
+}
